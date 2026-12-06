@@ -4,6 +4,7 @@
 	import { setI18n } from "$lib/i18n/context";
 	import { LOCALE_META } from "$lib/i18n";
 	import Header from "$lib/components/Header.svelte";
+	import ViewAsUser from "$lib/components/ViewAsUser.svelte";
 	import RightAdBanner from "$lib/components/RightAdBanner.svelte";
 	import AdsSidebar from "$lib/components/AdsSidebar.svelte";
 	import Footer from "$lib/components/Footer.svelte";
@@ -64,6 +65,8 @@
 <CoinAnimation />
 <MobileAdsDrawer currentUser={currentUser ?? undefined} />
 <MobileAdPopup />
+<!-- מתג "כניסה כמשתמש רגיל" למנהלים (צף בפינה) -->
+<ViewAsUser uid={data.user?.id} />
 <div class="site-bg min-h-screen flex flex-col">
 	<BuildNotice />
 	<Header {currentUser} />
