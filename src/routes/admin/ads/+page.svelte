@@ -286,6 +286,7 @@
 
 <div class="ads-admin" dir="rtl">
     <h1>📢 ניהול פרסומות</h1>
+    <p style="margin:-0.75rem 0 1rem;text-align:center;font-size:0.85rem;font-weight:700"><a href="https://gofreeil.com/contracts/experts" style="color:#7dd3fc;text-decoration:underline">📜 ההסכם שלי עם הרשת</a></p>
 
     {#if data.backendUnavailable}
         <div class="admin-alert error">שרת התוכן אינו זמין כרגע — נסו לרענן בעוד רגע.</div>
