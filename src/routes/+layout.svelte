@@ -1,6 +1,7 @@
 <script lang="ts">
 	import "../app.css";
 	import "flag-icons/css/flag-icons.min.css";
+	import ProfileQuickMenu from '$lib/components/ProfileQuickMenu.svelte';
 	import { setI18n } from "$lib/i18n/context";
 	import { LOCALE_META } from "$lib/i18n";
 	import Header from "$lib/components/Header.svelte";
@@ -67,6 +68,10 @@
 <MobileAdPopup />
 <!-- מתג "כניסה כמשתמש רגיל" למנהלים (צף בפינה) -->
 <ViewAsUser uid={data.user?.id} />
+<ProfileQuickMenu
+	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/problems/new', icon: '➕', label: 'בעיה חדשה' }, { href: '/problems', icon: '🧩', label: 'הבעיות' }, { href: '/experts', icon: '🎓', label: 'המומחים' }, { href: '/about/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }] : []}
+	adminItems={[{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }]} userToggle={{ uid: data.user?.id }}
+/>
 <div class="site-bg min-h-screen flex flex-col">
 	<BuildNotice />
 	<Header {currentUser} />
