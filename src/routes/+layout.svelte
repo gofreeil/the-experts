@@ -70,7 +70,7 @@
 <ViewAsUser uid={data.user?.id} />
 <ProfileQuickMenu
 	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/problems/new', icon: '➕', label: 'בעיה חדשה' }, { href: '/problems', icon: '🧩', label: 'הבעיות' }, { href: '/experts', icon: '🎓', label: 'המומחים' }, { href: '/about/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }] : []}
-	adminItems={[{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }]} userToggle={{ uid: data.user?.id }}
+	adminItems={[{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }]} userToggle={{ guest: true, uid: data.user?.id }}
 />
 <div class="site-bg min-h-screen flex flex-col">
 	<BuildNotice />

@@ -1,3 +1,4 @@
+import { withGuestView } from '$lib/server/viewAs';
 import { handle as authHandle } from './auth';
 import { shareSessionHandle } from '$lib/server/sharedSession';
 import { ssoAutoAdopt } from '$lib/server/ssoAdopt';
@@ -90,4 +91,4 @@ const authenticate: Handle = async ({ event, resolve }) => {
 	}
 };
 
-export const handle: Handle = sequence(localeHandle, authenticate);
+export const handle: Handle = sequence(localeHandle, withGuestView(authenticate));

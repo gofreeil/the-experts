@@ -14,7 +14,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Session } from '@auth/sveltekit';
 import { getStrapiMe, findStrapiUpUsers } from './strapiClient';
-import { viewingAsUser } from './viewAs';
+import { viewingAsUser, viewingAsAdmin } from './viewAs';
 
 export const OWNER_EMAIL = 'yahavanter@gmail.com';
 
@@ -37,6 +37,11 @@ function asAdminRole(v: unknown): AdminRole | null {
  * ובנפילה-אחורה בחיפוש לפי אימייל עם טוקן השרת.
  */
 export async function resolveRole(session: Session | null): Promise<AdminRole | null> {
+    const role = await actualRole(session);
+    return role === 'super_admin' && viewingAsAdmin() ? 'exp_admin' : role;
+}
+
+async function actualRole(session: Session | null): Promise<AdminRole | null> {
     const u = session?.user;
     if (!u) return null;
     if (viewingAsUser()) return null; // מנהל/ת במצב "תצוגת משתמש רגיל"
