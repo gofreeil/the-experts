@@ -8,8 +8,10 @@
 
 import { env } from '$env/dynamic/private';
 
+// הדבקה מוואטסאפ מוסיפה לקוד תווי כיווניות/רוחב-אפס בלתי נראים — הקוד "נראה זהה" ונדחה.
+// מסירים אותם משני הצדדים, כך שהבדיקה לא נחלשת.
 function normalize(v: string): string {
-    return v.trim().replace(/\s+/g, ' ');
+    return v.replace(/[​-‏‪-‮⁠﻿]/g, '').trim().replace(/\s+/g, ' ');
 }
 
 /** האם הטקסט שהוקלד הוא קוד הבעלים. אם ADS_OWNER_CODE לא הוגדר — תמיד לא. */

@@ -100,6 +100,28 @@ export async function strapiPut<T = unknown>(path: string, body: unknown, jwt?: 
     return res.json() as Promise<T>;
 }
 
+/** כשל שרת שאפשר לנסות שוב: תשובת 5xx מ-Strapi, או אין חיבור (fetch failed). 4xx וולידציה — לא */
+export function isServerFailure(err: unknown): boolean {
+    if (!(err instanceof Error)) return false;
+    return /^\[Strapi\] [A-Z]+ \S+ → 5\d\d/.test(err.message) || err.message.includes('fetch failed');
+}
+
+/**
+ * מריץ כתיבה ל-Strapi, ובכשל שרת (5xx / אין חיבור) מנסה פעם אחת נוספת אחרי רגע.
+ * אירוע רגעי (הפעלה מחדש של השרת, שער ברשת) הפיל כך הגשה שלמה בלי שום ניסיון חוזר.
+ * כל כשל אחר (4xx, ולידציה) חוזר מיד: ניסיון שני לא יעזור. הכישלון מתועד ביומן עם התווית.
+ */
+export async function retryOnce5xx<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    try {
+        return await fn();
+    } catch (err) {
+        if (!isServerFailure(err)) throw err;
+        console.warn(`[retry] ${label}: ${failReason(err)} — trying once more`);
+        await delay(1500);
+        return fn();
+    }
+}
+
 export async function strapiDelete(path: string, jwt?: string): Promise<void> {
     const res = await fetch(STRAPI_URL + path, {
         method:  'DELETE',

@@ -1,4 +1,4 @@
-import { SvelteKitAuth } from '@auth/sveltekit';
+import { SvelteKitAuth, CredentialsSignin } from '@auth/sveltekit';
 import Google from '@auth/sveltekit/providers/google';
 import Facebook from '@auth/sveltekit/providers/facebook';
 import Credentials from '@auth/sveltekit/providers/credentials';
@@ -9,7 +9,9 @@ import {
 	getOrCreateStrapiJwt,
 	readCookie,
 	bestStrapiName,
-	friendlyName
+	friendlyName,
+	classifyAuthError,
+	StrapiAuthError
 } from '$lib/server/strapiAuth';
 import { syncAvatar } from '$lib/server/userAvatar';
 
@@ -31,6 +33,18 @@ const noOpAction = async (): Promise<never> => {
 	throw new Error('Auth disabled: AUTH_SECRET not configured');
 };
 
+/**
+ * כניסה שנכשלה מסיבה שהמשתמש יכול לפעול לפיה (האימייל לא אושר, החשבון חסום, יותר מדי
+ * ניסיונות, שרת לא זמין). ה-code עובר בכתובת השגיאה אל דף ההתחברות, שמסביר מה לעשות -
+ * ולא "אימייל או סיסמה שגויים" כשהסיסמה בכלל נכונה. סיסמה שגויה נשארת null כמו קודם.
+ */
+class LoginFailed extends CredentialsSignin {
+	constructor(code: string) {
+		super();
+		this.code = code;
+	}
+}
+
 // ספקי OAuth נטענים רק אם הוגדרו (אחרת Auth.js זורק על clientId ריק)
 const providers = [
 	Credentials({
@@ -48,7 +62,17 @@ const providers = [
 					email: user.email ?? emailLc,
 					strapiJwt: jwt
 				} as { id: string; name: string; email: string; strapiJwt: string };
-			} catch {
+			} catch (err) {
+				const kind = classifyAuthError(err);
+				// נרשם בלי אימייל וסיסמה: רק הסיווג והסטטוס, כדי להבדיל "סיסמה שגויה" מ"Strapi לא זמין"
+				console.warn(
+					'[auth] credentials login failed:',
+					kind,
+					err instanceof StrapiAuthError ? `${err.status} ${err.detail}` : String(err)
+				);
+				if (kind === 'unconfirmed' || kind === 'blocked' || kind === 'rate' || kind === 'server') {
+					throw new LoginFailed(kind);
+				}
 				return null;
 			}
 		}

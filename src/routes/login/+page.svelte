@@ -2,16 +2,36 @@
 	import FirstTimeTip from '$lib/components/FirstTimeTip.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { signIn } from '@auth/sveltekit/client';
+	import { tick } from 'svelte';
 	import { useI18n } from '$lib/i18n/context';
+	import type { MessageKey } from '$lib/i18n/translate';
+	import { cleanEmail, EMAIL_RE } from '$lib/fieldLimits';
 
 	let { data } = $props();
 
 	const i18n = useI18n();
 
-	let email = $state('');
+	// ערך התחלתי בלבד (כתובת שהגיעה מהקישור, למשל מ"האימייל כבר רשום"); ההקלדה אחר כך שייכת למשתמש
+	// svelte-ignore state_referenced_locally
+	let email = $state(data.email ?? '');
 	let password = $state('');
 	let loading = $state<'google' | 'facebook' | 'credentials' | 'sso' | null>(null);
 	let err = $state<string | null>(null);
+	/** "אימייל או סיסמה שגויים" מקבל רמזים (Google/שכחתי סיסמה); כל סיבה אחרת מסבירה את עצמה */
+	let showHints = $state(false);
+	let oauthErr = $state('');
+
+	/** סיבות כניסה שנכשלה שהשרת מסר (ראו LoginFailed ב-auth.ts) → ההודעה למשתמש */
+	const CODE_MSG: Record<string, MessageKey> = {
+		unconfirmed: 'login.errUnconfirmed',
+		blocked: 'login.errBlocked',
+		rate: 'login.errRate',
+		server: 'login.errServer'
+	};
+	// כישלון שהגיע בכתובת (אחרי הפניה): מסבירים את הסיבה אם ידועה, אחרת הודעה כללית
+	const urlErrorMsg = $derived(
+		data.error ? i18n.t(CODE_MSG[data.code ?? ''] ?? 'login.genericError') : ''
+	);
 
 	// האימייל שהוקלד נשלח לדף השחזור - לא צריך להקליד אותו פעמיים.
 	// כפתור וואטסאפ לאדמין הרשת - למי שנתקע עם הסיסמה/הכניסה
@@ -31,26 +51,68 @@
 		}
 	}
 
-	function oauth(provider: 'google' | 'facebook') {
+	async function oauth(provider: 'google' | 'facebook') {
 		loading = provider;
-		signIn(provider, { callbackUrl: withWelcome(data.redirectTo || '/') });
+		oauthErr = '';
+		try {
+			await signIn(provider, { callbackUrl: withWelcome(data.redirectTo || '/') });
+		} catch (e) {
+			// בלי זה כל הכפתורים נשארו נעולים (loading) והמשתמש לא ידע למה
+			console.warn('login: oauth sign-in failed', provider, e);
+			loading = null;
+			oauthErr = i18n.t('login.oauthFailed', { provider: provider === 'google' ? 'Google' : 'Facebook' });
+		}
+	}
+
+	/** גוללים אל ההודעה שליד הכפתור — הודעה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+	async function showFeedback() {
+		await tick();
+		document.getElementById('login-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 	}
 
 	async function credentials(e: Event) {
 		e.preventDefault();
-		loading = 'credentials';
+		if (loading) return;
 		err = null;
-		const res = await signIn('credentials', {
-			email: email.trim().toLowerCase(),
-			password,
-			redirect: false,
-			callbackUrl: data.redirectTo || '/'
-		});
-		if (res?.error) {
-			err = i18n.t('login.badCreds');
-			loading = null;
-		} else {
-			window.location.href = withWelcome(data.redirectTo || '/');
+		showHints = false;
+		// הדבקה מוואטסאפ מביאה רווחים ותווי כיווניות בלתי נראים; אימייל לא מכיל רווחים
+		const mail = cleanEmail(email);
+		// בדיקה שלנו, לא בועת הדפדפן (required): בדפדפני-פנים של וואטסאפ/טלגרם היא לא מוצגת
+		const missing = [!mail && i18n.t('login.email'), !password && i18n.t('login.password')].filter(Boolean);
+		if (missing.length || !EMAIL_RE.test(mail)) {
+			err = missing.length ? `${i18n.t('form.missing')} ${missing.join(', ')}` : i18n.t('login.emailInvalid');
+			void showFeedback();
+			const focusId = !mail || !EMAIL_RE.test(mail) ? 'login-email' : 'login-password';
+			tick().then(() => document.getElementById(focusId)?.focus({ preventScroll: true }));
+			return;
+		}
+		loading = 'credentials';
+		let navigating = false;
+		try {
+			const res = await signIn('credentials', {
+				email: mail,
+				password,
+				redirect: false,
+				callbackUrl: data.redirectTo || '/'
+			});
+			if (res?.error) {
+				const msg = CODE_MSG[res.code ?? ''];
+				// סיסמה שגויה מקבלת רמזים; כל סיבה אחרת (לא אושר, חסום, שרת) מסבירה מה לעשות
+				err = i18n.t(msg ?? 'login.badCreds');
+				showHints = !msg;
+			} else {
+				navigating = true;
+				window.location.href = withWelcome(data.redirectTo || '/');
+			}
+		} catch (e) {
+			// תקלת רשת: בלי try הכפתור נשאר תקוע על "מתחבר..." ולא הוצגה שום הודעה
+			console.warn('login: sign-in request failed', e);
+			err = i18n.t('form.network');
+		} finally {
+			if (!navigating) {
+				loading = null;
+				if (err) void showFeedback();
+			}
 		}
 	}
 
@@ -82,15 +144,11 @@
 			<p class="mt-1 text-sm text-gray-400">{i18n.t('login.subtitle')}</p>
 		</div>
 
-		{#if err || data.error}
-			<div class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-				{err ?? i18n.t('login.genericError')}
-				{#if err}
-					<ul class="mt-2 list-disc space-y-1 ps-5 text-start text-xs leading-relaxed text-gray-300">
-						<li>{@html i18n.t('login.hintOauth')}</li>
-						<li>{i18n.t('login.hintForgot')} <a href={forgotHref} class="font-bold text-purple-300 underline">{i18n.t('login.hintForgotLink')}</a></li>
-					</ul>
-				{/if}
+		<!-- כישלון שהגיע בכתובת (אחרי הפניה) או כישלון Google/Facebook: למעלה, ליד הכפתורים שלהם.
+		     כישלון של אימייל וסיסמה מוצג ליד כפתור "התחבר" (login-feedback) ולא כאן — הוא היה מחוץ למסך -->
+		{#if urlErrorMsg || oauthErr}
+			<div role="alert" class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+				{oauthErr || urlErrorMsg}
 			</div>
 		{/if}
 
@@ -191,16 +249,24 @@
 			<div class="h-px flex-1 bg-white/10"></div>
 		</div>
 
-		<form onsubmit={credentials} class="space-y-4">
+		<!-- novalidate: הבדיקה שלנו (credentials) מציגה את ההודעה ליד הכפתור; בועת ה-required של הדפדפן
+		     לא מוצגת בדפדפני-פנים של וואטסאפ/טלגרם ("לחצתי ולא קרה כלום") -->
+		<form onsubmit={credentials} novalidate class="space-y-4">
 			<input
+				id="login-email"
 				type="email"
 				required
 				bind:value={email}
 				placeholder={i18n.t('login.email')}
 				autocomplete="email"
+				inputmode="email"
+				autocapitalize="none"
+				spellcheck="false"
+				maxlength="254"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none"
 			/>
 			<PasswordInput
+				id="login-password"
 				required
 				bind:value={password}
 				placeholder={i18n.t('login.password')}
@@ -211,6 +277,18 @@
 				<a href={forgotHref} class="text-sm text-purple-400 hover:text-purple-300">{i18n.t('login.forgot')}</a>
 				<a href={waHref} target="_blank" rel="noopener noreferrer" class="ms-3 text-sm text-emerald-400 hover:text-emerald-300">{i18n.t('login.helpWa')}</a>
 			</div>
+			<!-- ההודעה ליד הכפתור שנלחץ (גוללים אליה) — לא בראש הדף, מחוץ למסך -->
+			{#if err}
+				<div id="login-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+					{err}
+					{#if showHints}
+						<ul class="mt-2 list-disc space-y-1 ps-5 text-start text-xs leading-relaxed text-gray-300">
+							<li>{@html i18n.t('login.hintOauth')}</li>
+							<li>{i18n.t('login.hintForgot')} <a href={forgotHref} class="font-bold text-purple-300 underline">{i18n.t('login.hintForgotLink')}</a></li>
+						</ul>
+					{/if}
+				</div>
+			{/if}
 			<button
 				type="submit"
 				disabled={loading === 'credentials'}

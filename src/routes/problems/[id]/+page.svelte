@@ -2,8 +2,10 @@
     import { page } from '$app/state';
     import { problemsStore, formatTimeAgo, formatBounty, localizeProblem } from '$lib/problemsStore.svelte';
     import { teamBySlug } from '$lib/teamsData';
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     import { useI18n } from '$lib/i18n/context';
+    import type { MessageKey } from '$lib/i18n/translate';
+    import { toAmount } from '$lib/fieldLimits';
 
     const i18n = useI18n();
 
@@ -19,29 +21,65 @@
     let solverName = $state('');
     let contact = $state('');
     let proposal = $state('');
-    let askingPrice = $state<number | null>(null);
+    // טקסט ולא type="number": שדה מספר דוחה "1,500" ו-"₪" ומשאיר את הערך ריק בלי שום הסבר
+    const MAX_PRICE = 1_000_000;
+    let askingText = $state('');
     let showForm = $state(false);
     let justSubmitted = $state(false);
+    let formError = $state('');
 
-    let canSubmit = $derived(
-        solverName.trim().length >= 2 &&
-        contact.trim().length >= 5 &&
-        proposal.trim().length >= 30 &&
-        typeof askingPrice === 'number' && askingPrice > 0
-    );
+    /** גוללים אל ההודעה שליד הכפתור — הודעה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+    async function showFeedback() {
+        await tick();
+        document.getElementById('solution-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    /**
+     * מה חסר, לפי סדר השדות, ובאיזה שדה להתמקד. בדיקה משלנו במקום כפתור כבוי:
+     * כפתור נעול בלי הסבר נראה כמו "לחצתי ולא קרה כלום".
+     */
+    function check(): { message: string; field: string } | null {
+        const lacking: { field: string; label: string }[] = [];
+        const minLen = (field: string, label: MessageKey, value: string, n: number) => {
+            if (value.trim().length < n) lacking.push({ field, label: `${i18n.t(label)} (${i18n.t('newProblem.minChars', { n })})` });
+        };
+        minLen('solverName', 'pd.yourName', solverName, 2);
+        minLen('solverContact', 'newProblem.contact', contact, 5);
+        minLen('proposal', 'pd.proposalLabel', proposal, 30);
+        const price = toAmount(askingText);
+        if (price === null || price > MAX_PRICE) {
+            lacking.push({ field: 'askingPrice', label: `${i18n.t('pd.askingPrice')} (${i18n.t('newProblem.amountBad')})` });
+        }
+        if (!lacking.length) return null;
+        return { message: `${i18n.t('form.missing')} ${lacking.map((l) => l.label).join(' · ')}`, field: lacking[0].field };
+    }
 
     function submitSolution() {
-        if (!problem || !canSubmit) return;
-        problemsStore.addSolution(problem.id, {
+        if (!problem) return;
+        const bad = check();
+        if (bad) {
+            formError = bad.message;
+            void showFeedback();
+            tick().then(() => document.getElementById(bad.field)?.focus({ preventScroll: true }));
+            return;
+        }
+        const sol = problemsStore.addSolution(problem.id, {
             solverName: solverName.trim(),
             contact: contact.trim(),
             proposal: proposal.trim(),
-            askingPrice: askingPrice as number
+            askingPrice: toAmount(askingText) as number
         });
+        if (!sol) {
+            // לא נמחק כלום: מה שהוקלד נשאר בטופס
+            formError = i18n.t('form.failed');
+            void showFeedback();
+            return;
+        }
+        formError = '';
         solverName = '';
         contact = '';
         proposal = '';
-        askingPrice = null;
+        askingText = '';
         showForm = false;
         justSubmitted = true;
         setTimeout(() => (justSubmitted = false), 4000);
@@ -111,18 +149,24 @@
                 <div class="ok">✅ {i18n.t('pd.submitted')}</div>
             {/if}
 
+            {#if problemsStore.storageFailed}
+                <!-- ההצעה/הבעיה נוספו בזיכרון הדף אבל לא נשמרו בדפדפן: אחרת "נשלח" נעלם ברענון בלי הסבר -->
+                <div class="error" role="alert">{i18n.t('pd.storageFailed')}</div>
+            {/if}
+
             {#if showForm}
-                <form class="solform" onsubmit={(e) => { e.preventDefault(); submitSolution(); }}>
+                <!-- novalidate: הבדיקה שלנו (check) מציגה מה חסר ליד הכפתור; בועת הדפדפן לא מוצגת בדפדפני-פנים של וואטסאפ/טלגרם -->
+                <form class="solform" novalidate onsubmit={(e) => { e.preventDefault(); submitSolution(); }}>
                     <h3>{i18n.t('pd.yourProposal')}</h3>
 
                     <div class="srow">
                         <div class="sfield">
                             <label for="solverName">{i18n.t('pd.yourName')}</label>
-                            <input id="solverName" type="text" bind:value={solverName} placeholder={i18n.t('pd.fullName')} />
+                            <input id="solverName" type="text" bind:value={solverName} maxlength="60" autocomplete="name" placeholder={i18n.t('pd.fullName')} />
                         </div>
                         <div class="sfield">
                             <label for="solverContact">{i18n.t('newProblem.contact')}</label>
-                            <input id="solverContact" type="text" bind:value={contact} placeholder={i18n.t('pd.contactPh')} />
+                            <input id="solverContact" type="text" bind:value={contact} maxlength="120" placeholder={i18n.t('pd.contactPh')} />
                         </div>
                     </div>
 
@@ -136,12 +180,17 @@
 
                     <div class="sfield">
                         <label for="askingPrice">{i18n.t('pd.askingPrice')}</label>
-                        <input id="askingPrice" type="number" bind:value={askingPrice} min="1" step="50"
+                        <input id="askingPrice" type="text" inputmode="numeric" autocomplete="off" maxlength="12"
+                               bind:value={askingText}
                                placeholder={i18n.t('pd.askingPh', { budget: formatBounty(problem.bounty, i18n.locale) })} />
                     </div>
 
+                    {#if formError}
+                        <div id="solution-feedback" class="error" role="alert">{formError}</div>
+                    {/if}
+
                     <div class="sactions">
-                        <button type="submit" class="btn-primary" disabled={!canSubmit}>{i18n.t('pd.submit')}</button>
+                        <button type="submit" class="btn-primary">{i18n.t('pd.submit')}</button>
                         <button type="button" class="btn-ghost" onclick={() => showForm = false}>{i18n.t('common.cancel')}</button>
                     </div>
                 </form>
@@ -282,6 +331,17 @@
         border-radius: 0.5rem;
         margin-bottom: 1rem;
     }
+
+    .error {
+        background: rgba(239, 68, 68, 0.15);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fecaca;
+        padding: 0.7rem 0.9rem;
+        border-radius: 0.5rem;
+        font-size: 0.88rem;
+        margin-bottom: 1rem;
+    }
+    .solform .error { margin-bottom: 0; }
 
     .no-sol {
         text-align: center; padding: 1.5rem;

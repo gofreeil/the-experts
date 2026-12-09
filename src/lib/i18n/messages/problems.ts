@@ -30,7 +30,8 @@ export const he = {
 
 	'newProblem.title': 'העלאת בעיה חדשה',
 	'newProblem.subtitle': 'תאר את הבעיה, הצע תקציב, וקבל הצעות פתרון ממומחים',
-	'newProblem.invalid': 'אנא מלא את כל השדות. תיאור לפחות 20 תווים, תקציב חיובי.',
+	'newProblem.minChars': 'לפחות {n} תווים',
+	'newProblem.amountBad': 'מספר חיובי עד 1,000,000',
 	'newProblem.who': 'מי מעלה את הבעיה?',
 	'newProblem.private': 'אדם פרטי',
 	'newProblem.privateDesc': 'בעיה אישית שלי',
@@ -68,7 +69,8 @@ export const he = {
 	'pd.askingPrice': 'מחיר מבוקש (₪)',
 	'pd.askingPh': 'מתוך תקציב של {budget}',
 	'pd.submit': 'שלח הצעה',
-	'pd.noProposals': 'טרם הוגשו הצעות. תהיה הראשון! 🚀'
+	'pd.noProposals': 'טרם הוגשו הצעות. תהיה הראשון! 🚀',
+	'pd.storageFailed': '⚠️ הדפדפן שלכם לא מאפשר לשמור נתונים (גלישה פרטית או זיכרון מלא). מה שהוספתם יישאר רק עד שתרעננו או תסגרו את הדף.'
 } satisfies Record<string, Message>;
 
 export const en = {
@@ -100,7 +102,8 @@ export const en = {
 
 	'newProblem.title': 'Post a new problem',
 	'newProblem.subtitle': 'Describe the problem, offer a budget, and receive solution proposals from experts',
-	'newProblem.invalid': 'Please fill in every field. The description must be at least 20 characters, and the budget must be positive.',
+	'newProblem.minChars': 'at least {n} characters',
+	'newProblem.amountBad': 'a positive number up to 1,000,000',
 	'newProblem.who': 'Who is posting the problem?',
 	'newProblem.private': 'Private individual',
 	'newProblem.privateDesc': 'A personal problem of mine',
@@ -138,5 +141,6 @@ export const en = {
 	'pd.askingPrice': 'Asking price (₪)',
 	'pd.askingPh': 'Out of a budget of {budget}',
 	'pd.submit': 'Submit proposal',
-	'pd.noProposals': 'No proposals yet. Be the first! 🚀'
+	'pd.noProposals': 'No proposals yet. Be the first! 🚀',
+	'pd.storageFailed': '⚠️ Your browser doesn’t allow saving data (private browsing or full storage). What you added will only last until you refresh or close the page.'
 } satisfies Record<keyof typeof he, Message>;

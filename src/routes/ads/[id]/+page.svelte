@@ -6,11 +6,15 @@
     import { parseAdStyle, lpLogoStyle, DEFAULT_AD_STYLE } from '$lib/adStyle';
     import { trackAdLanding, trackAdLead } from '$lib/adTrack';
     import { useI18n } from '$lib/i18n/context';
+    import { toUrl, LINK_MAX } from '$lib/fieldLimits';
 
     let { data } = $props();
     const i18n = useI18n();
     let ad = $derived(data.ad);
     let lp = $derived(data.ad.landing ?? {});
+    // הכתובת כפי שהמפרסם הקליד אותה ("www.site.co.il" בלי https, או כתובת בתוך משפט) הייתה href יחסי שבור.
+    // מנרמלים בתצוגה, כך שגם מודעות ישנות שנשמרו כך מקבלות קישור שעובד (ושרק http/https מגיע ל-href)
+    let siteHref = $derived(toUrl(lp.website, LINK_MAX));
 
     // מדידה לדשבורד המפרסם: צפייה בדף, וכל לחיצה על דרך יצירת קשר = פנייה.
     // נמדד בצד הלקוח כי התגובה של הדף נשמרת ב-cache (s-maxage) בשרת.
@@ -33,7 +37,7 @@
 
     // כל דרך קשר מופיעה פעם אחת בלבד: ההדר מציג טלפון + וואטסאפ (או אתר
     // כשאין וואטסאפ), ולכן האתר נשאר לפרטי הקשר רק כשהוואטסאפ תפס את מקומו.
-    let websiteInContact = $derived(Boolean(lp.website) && Boolean(lp.whatsapp));
+    let websiteInContact = $derived(Boolean(siteHref) && Boolean(lp.whatsapp));
 
     // מספר מקומי (050...) הופך לפורמט בינלאומי שוואטסאפ מקבל (972...)
     function waNumber(phone: string): string {
@@ -98,15 +102,15 @@
                     </ul>
                 {/if}
 
-                {#if lp.phone || lp.whatsapp || lp.website}
+                {#if lp.phone || lp.whatsapp || siteHref}
                     <div class="al-actions">
                         {#if lp.phone}
                             <a href="tel:{lp.phone}" onclick={() => trackAdLead(ad.id)} class="al-btn light">📞 {lp.phone}</a>
                         {/if}
                         {#if lp.whatsapp}
                             <a href="https://wa.me/{waNumber(lp.whatsapp)}" onclick={() => trackAdLead(ad.id)} target="_blank" rel="noopener noreferrer" class="al-btn wa">{i18n.t('landing.whatsapp')}</a>
-                        {:else if lp.website}
-                            <a href={lp.website} onclick={() => trackAdLead(ad.id)} target="_blank" rel="noopener noreferrer" class="al-btn ghost">{i18n.t('landing.toSite')}</a>
+                        {:else if siteHref}
+                            <a href={siteHref} onclick={() => trackAdLead(ad.id)} target="_blank" rel="noopener noreferrer" class="al-btn ghost">{i18n.t('landing.toSite')}</a>
                         {/if}
                     </div>
                 {/if}
@@ -181,7 +185,7 @@
             {#if lp.email || websiteInContact}
                 <div class="al-pills">
                     {#if lp.email}<a class="al-pill" href="mailto:{lp.email}" onclick={() => trackAdLead(ad.id)}>✉️ {lp.email}</a>{/if}
-                    {#if websiteInContact && lp.website}<a class="al-pill" href={lp.website} onclick={() => trackAdLead(ad.id)} target="_blank" rel="noopener noreferrer">🌐 {linkLabel(lp.website)}</a>{/if}
+                    {#if websiteInContact && siteHref}<a class="al-pill" href={siteHref} onclick={() => trackAdLead(ad.id)} target="_blank" rel="noopener noreferrer">🌐 {linkLabel(siteHref)}</a>{/if}
                 </div>
             {/if}
             {#if lp.address || lp.hours}

@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { submitAd, normalizeLanding } from '$lib/server/adsStore';
+import { submitAd, normalizeLanding, adWriteSummary } from '$lib/server/adsStore';
+import { retryOnce5xx } from '$lib/server/strapiClient';
 import { isOwnerCode } from '$lib/server/adsCode';
 import { notifyAdminsNewAd, notifyOwnerCodeUse } from '$lib/server/adsNotify';
 import { adPayloadIssue } from '$lib/server/adBudget';
@@ -41,7 +42,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const usedOwnerCode = isOwnerCode(payload.ownerCode);
     const requestedDurationDays = normalizePlanDays(payload.requestedDurationDays);
     try {
-        const ad = await submitAd({
+        // כשל שרת רגעי (5xx / אין חיבור) מקבל ניסיון חוזר אחד; כשל אחר חוזר מיד.
+        // כפילות בגלל ניסיון חוזר מתרפאת מעצמה: findPredecessors מוריד את הבקשה הממתינה הקודמת של אותו מפרסם.
+        const ad = await retryOnce5xx('ads/submit', () => submitAd({
             submittedBy: {
                 id: String(session.user.id ?? ''),
                 email: session.user.email ?? '',
@@ -67,7 +70,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             // 'new' = המפרסם הגיע מדף המחירים וקנה משבצת נוספת. השליחה לא
             // מתקשרת למודעה הקיימת והאישור לא יוריד אותה.
             standalone: payload.intent === 'new',
-        });
+        }));
+        if (ad.fitted.length) {
+            console.warn('ads/submit: fields clipped to 255:', ad.fitted.join(', '), adWriteSummary(payload));
+        }
         // התראה על *כל* בקשת פרסום — בלעדיה פרסומת ממתינה בשקט מוחלט
         // ואיש לא יודע עליה. לא חוסמת ולא מפילה.
         // מפרסם ששב לשפר מודעה קיימת מקבל ניסוח משלו: "עדכון" ולא "חדשה".
@@ -79,6 +85,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             usedOwnerCode,
             replacesTitle: ad.replacesTitle,
             replacesLive: ad.replacesStatus === 'approved',
+            fitted: ad.fitted,
         });
         // התראה נפרדת על שימוש בקוד — נשמרת כדי לא לאבד את ההתראה הייעודית
         if (usedOwnerCode) {
@@ -88,9 +95,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
                 submitter: { name: session.user.name, email: session.user.email },
             });
         }
-        return json({ ok: true, id: ad.id, status: ad.status });
+        return json({ ok: true, id: ad.id, status: ad.status, fitted: ad.fitted });
     } catch (err) {
-        console.error('ads/submit failed:', err);
+        // מה שנשלח, באורכים בלבד (בלי תוכן אישי): "השליחה נכשלה" לבדה לא אומרת איזה שדה הפיל אותה
+        console.error(
+            'ads/submit failed:',
+            err,
+            'sent:',
+            adWriteSummary(payload, {
+                ownerCode: usedOwnerCode,
+                idLen: String(session.user.id ?? '').length,
+                emailLen: (session.user.email ?? '').length,
+                nameLen: (session.user.name ?? '').length,
+            })
+        );
         // תקרת koa-body של Strapi (~1MB) — שגיאה שהמפרסם יכול לתקן בעצמו
         if (err instanceof Error && err.message.includes('→ 413')) {
             throw error(413, t('api.tooHeavy'));

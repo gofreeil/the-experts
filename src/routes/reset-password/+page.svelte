@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { tick } from 'svelte';
 	import { useI18n } from '$lib/i18n/context';
 
 	let { data, form } = $props();
@@ -10,6 +12,53 @@
 	let confirm = $state('');
 	let show = $state(false);
 	let loading = $state(false);
+	/** שגיאה שנוצרה בדפדפן (סיסמה קצרה, לא זהות, אין רשת). שגיאה מהשרת מגיעה ב-form.error */
+	let clientError = $state('');
+	const shownError = $derived(loading ? '' : clientError || form?.error || '');
+
+	/** גוללים אל ההודעה שליד הכפתור — הודעה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+	async function showFeedback() {
+		await tick();
+		document.getElementById('reset-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+	}
+
+	/**
+	 * בדיקה משלנו במקום כפתור כבוי: כפתור שנעול בלי הסבר נראה כמו "לחצתי ולא קרה כלום",
+	 * ובדפדפני-פנים של וואטסאפ/טלגרם גם בועת ה-required/minlength לא מוצגת.
+	 */
+	function problem(): { message: string; field: 'reset-password' | 'reset-confirm' } | null {
+		if (password.length < 6) return { message: i18n.t('reset.short'), field: 'reset-password' };
+		if (!confirm) return { message: `${i18n.t('form.missing')} ${i18n.t('reset.confirm')}`, field: 'reset-confirm' };
+		if (password !== confirm) return { message: i18n.t('reset.nomatch'), field: 'reset-confirm' };
+		return null;
+	}
+
+	const submit: SubmitFunction = ({ cancel }) => {
+		// שליחה כבר בדרך (Enter, לחיצה חוזרת) — לא שולחים שוב
+		if (loading) return cancel();
+		clientError = '';
+		const bad = problem();
+		if (bad) {
+			clientError = bad.message;
+			void showFeedback();
+			tick().then(() => document.getElementById(bad.field)?.focus({ preventScroll: true }));
+			return cancel();
+		}
+		loading = true;
+		return async ({ result, update }) => {
+			try {
+				// תקלת רשת: לא מרנדרים דף שגיאה (הוא מוחק את הסיסמה שהוקלדה)
+				if (result.type === 'error') clientError = i18n.t('form.network');
+				else await update({ reset: false });
+			} catch (e) {
+				console.warn('reset-password: submit handling failed', e);
+				clientError = i18n.t('form.network');
+			} finally {
+				loading = false;
+				if (clientError || result.type === 'failure') void showFeedback();
+			}
+		};
+	};
 
 	// מד חוזק פשוט: אורך + גיוון. לא חוסם דבר (המינימום היחיד הוא 6 תווים) - רק מכוון לסיסמה טובה יותר.
 	const strength = $derived.by(() => {
@@ -24,7 +73,6 @@
 	const LABELS = $derived(['', i18n.t('reset.strength1'), i18n.t('reset.strength2'), i18n.t('reset.strength3'), i18n.t('reset.strength4')]);
 	const BAR = ['bg-white/10', 'bg-red-500', 'bg-amber-500', 'bg-lime-500', 'bg-green-500'];
 	const mismatch = $derived(confirm.length > 0 && password !== confirm);
-	const canSubmit = $derived(password.length >= 6 && password === confirm && !loading);
 	const invalidLink = $derived(!data.code || !!form?.expired);
 </script>
 
@@ -55,17 +103,8 @@
 				<p class="mt-2 text-sm leading-relaxed text-gray-400">{i18n.t('reset.chooseBody')}</p>
 			</div>
 
-			<form
-				method="POST"
-				class="space-y-4"
-				use:enhance={() => {
-					loading = true;
-					return async ({ update }) => {
-						await update({ reset: false });
-						loading = false;
-					};
-				}}
-			>
+			<!-- novalidate: הבדיקה שלנו (problem) מציגה את ההודעה ליד הכפתור -->
+			<form method="POST" novalidate class="space-y-4" use:enhance={submit}>
 				<input type="hidden" name="code" value={data.code} />
 
 				<label class="block">
@@ -73,11 +112,13 @@
 					<span class="relative block">
 						<!-- svelte-ignore a11y_autofocus -->
 						<input
+							id="reset-password"
 							type={show ? 'text' : 'password'}
 							name="password"
 							bind:value={password}
 							autocomplete="new-password"
 							minlength="6"
+							maxlength="128"
 							placeholder={i18n.t('reset.atLeast6')}
 							autofocus
 							required
@@ -108,10 +149,12 @@
 				<label class="block">
 					<span class="mb-1.5 block text-sm text-gray-300">{i18n.t('reset.confirm')}</span>
 					<input
+						id="reset-confirm"
 						type={show ? 'text' : 'password'}
 						name="confirm"
 						bind:value={confirm}
 						autocomplete="new-password"
+						maxlength="128"
 						placeholder={i18n.t('reset.samePw')}
 						required
 						class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
@@ -119,16 +162,17 @@
 				</label>
 				{#if mismatch}<p role="alert" class="-mt-2 text-sm text-red-400">{i18n.t('reset.mismatch')}</p>{/if}
 
-				{#if form?.error}
-					<div role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-						{form.error}
+				<!-- ההודעה ליד הכפתור (וגוללים אליה); הכפתור לא כבוי — לחיצה עליו תמיד מסבירה מה חסר -->
+				{#if shownError}
+					<div id="reset-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+						{shownError}
 					</div>
 				{/if}
 
 				<button
 					type="submit"
-					disabled={!canSubmit}
-					class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 px-4 py-3.5 font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+					disabled={loading}
+					class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 px-4 py-3.5 font-bold text-white transition disabled:cursor-wait disabled:opacity-60"
 				>
 					{loading ? i18n.t('reset.saving') : i18n.t('reset.save')}
 				</button>

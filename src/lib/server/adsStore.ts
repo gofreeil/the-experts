@@ -29,6 +29,7 @@ import { parseAdImageFit, type AdImageFit } from '../adImageFit.js';
 import { parseAdStyle, type AdStyle } from '../adStyle.js';
 import { AD_SLOT_COUNT } from '../rightAdsData.js';
 import { imageStamp, decodeDataImage } from './inlineImage.js';
+import { fitAdColumns, toUrl, LINK_MAX, type AdColumnKey } from '../fieldLimits.js';
 
 const ENDPOINT = '/api/submitted-ads';
 
@@ -217,7 +218,9 @@ function safeHttpUrl(value: unknown): string {
 /** מנקה את דף הנחיתה בקריאה: כל כתובת שנשלחת לדפדפן עוברת דרך safeHttpUrl */
 function sanitizeLanding(l: Record<string, any> | null | undefined): Partial<AdLanding> {
     const src = (l ?? {}) as Record<string, any>;
-    return { ...src, website: safeHttpUrl(src.website) } as Partial<AdLanding>;
+    // toUrl קודם: מודעות שנשמרו לפני הנרמול ("www.site.co.il" בלי https, או כתובת בתוך משפט) היו מאבדות כאן את
+    // הקישור לגמרי. safeHttpUrl אחריו נשאר המסנן הבטוח (רק http/https, בלי שם משתמש/סיסמה)
+    return { ...src, website: safeHttpUrl(toUrl(src.website, LINK_MAX)) } as Partial<AdLanding>;
 }
 function stampOf(logo: string, mainImage: string, landing: Record<string, any> | null | undefined): string {
     const landingImages: string[] = [
@@ -570,7 +573,25 @@ export async function submitAd(payload: {
     replacesTitle: string;
     replacesStatus: AdStatus | '';
     retiredPendingIds: string[];
+    /** עמודות שנחתכו ל-255 תווים (תוויות בעברית): הגשה עם שדה ארוך לא נדחית, והמנהל מקבל על כך הודעה */
+    fitted: string[];
 }> {
+    // עמודות ה-string ב-Strapi מוגבלות ל-255: ערך ארוך יותר מפיל את כל הרשומה ב-500 גנרי,
+    // ולכן חותכים ומודיעים (fitted) במקום לדחות את ההגשה כולה
+    const columns: Partial<Record<AdColumnKey, string>> = {
+        title: payload.title,
+        cta: payload.cta ?? '',
+        gradient: payload.gradient ?? '',
+        ...(payload.submittedBy
+            ? {
+                submitted_by_id: payload.submittedBy.id,
+                submitted_by_email: payload.submittedBy.email,
+                submitted_by_name: payload.submittedBy.name,
+            }
+            : {}),
+    };
+    const fitted = fitAdColumns(columns);
+
     // מפרסם חוזר: מחפשים לפני היצירה, כדי שהרשומה החדשה עצמה לא תיספר.
     // מודעה נוספת שנקנתה בכוונה (הגעה מדף המחירים) לא מחפשת קודמת בכלל -
     // היא לא באה במקום שום דבר, וזיהוי לפי זהות היה הורג את המודעה
@@ -615,17 +636,17 @@ export async function submitAd(payload: {
     const res = await strapiPost<{ data: StrapiAd }>(ENDPOINT, {
         data: {
             ad_status: 'pending',
-            title: payload.title,
+            title: columns.title,
             subtitle: payload.subtitle ?? '',
             hover_text: payload.hoverText ?? '',
-            cta: payload.cta ?? '',
-            gradient: payload.gradient ?? '',
+            cta: columns.cta,
+            gradient: columns.gradient,
             logo,
             main_image: mainImage,
             landing,
-            submitted_by_id: payload.submittedBy?.id ?? null,
-            submitted_by_email: payload.submittedBy?.email ?? null,
-            submitted_by_name: payload.submittedBy?.name ?? null,
+            submitted_by_id: columns.submitted_by_id ?? null,
+            submitted_by_email: columns.submitted_by_email ?? null,
+            submitted_by_name: columns.submitted_by_name ?? null,
             submitted_at: new Date().toISOString(),
         },
     });
@@ -652,6 +673,7 @@ export async function submitAd(payload: {
         replacesTitle:  predecessor?.title ?? '',
         replacesStatus: predecessor?.status ?? '',
         retiredPendingIds,
+        fitted,
     };
 }
 
@@ -826,12 +848,42 @@ export function normalizeLanding(raw: unknown): Partial<AdLanding> {
         uniqueness: l.uniqueness ?? '',
         phone: l.phone ?? '',
         whatsapp: l.whatsapp ?? '',
-        website: l.website ?? '',
+        // הקישור מופיע ככפתור בדף הנחיתה (href). "www.site.co.il" בלי https הוא קישור יחסי שבור, וטקסט
+        // סביב הכתובת (או javascript:) לא אמור להגיע לשם: מחלצים כתובת http(s) תקינה, ואם אין — ריק.
+        website: toUrl(l.website, LINK_MAX),
         email: l.email ?? '',
         address: l.address ?? '',
         hours: l.hours ?? '',
         products: Array.isArray(l.products) ? l.products : [],
     };
+}
+
+/**
+ * תקציר של מה שנשלח, ליומן כשכתיבה ל-Strapi נכשלת: אורכים וגדלים בלבד, בלי תוכן אישי.
+ * בלי זה "השליחה נכשלה" לא אומרת איזה שדה גדול מדי או כמה כבדה הייתה המודעה.
+ */
+export function adWriteSummary(payload: any, extra: Record<string, unknown> = {}): string {
+    const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+    const l = (payload?.landing && typeof payload.landing === 'object' ? payload.landing : {}) as Record<string, unknown>;
+    let landingBytes = 0;
+    try {
+        landingBytes = JSON.stringify(l).length;
+    } catch {
+        // landing שאי אפשר לסדרר — נשאר 0
+    }
+    return JSON.stringify({
+        title: len(payload?.title),
+        subtitle: len(payload?.subtitle),
+        hoverText: len(payload?.hoverText),
+        cta: len(payload?.cta),
+        gradient: len(payload?.gradient),
+        logo: len(payload?.logo),
+        mainImage: len(payload?.mainImage),
+        mobileImage: len(payload?.mobileImage),
+        landingBytes,
+        website: len(l.website),
+        ...extra,
+    });
 }
 
 /** האם המודעה נשלחה בידי המשתמש הזה. משווים מול קבוצת המזהים שלו
@@ -861,7 +913,8 @@ export async function listForOwner(keys: Set<string>): Promise<SubmittedAd[]> {
 
 /** עריכה מחדש בידי המפרסם — תוכן בלבד. סטטוס, תוקף, תשלום ותקופה
  *  לא נוגעים כאן: מודעה מאושרת נשארת באוויר, ורק _editedAt מתעדכן
- *  כדי שמסך האישור (/admin/ads) יראה שהיא נערכה אחרי האישור. */
+ *  כדי שמסך האישור (/admin/ads) יראה שהיא נערכה אחרי האישור.
+ *  מחזיר את העמודות שנחתכו ל-255 תווים (כמו fitted ב-submitAd). */
 export async function updateAdContent(
     id: string,
     patch: {
@@ -879,12 +932,18 @@ export async function updateAdContent(
         adStyle?: unknown;
         landing?: Partial<AdLanding>;
     },
-): Promise<void> {
+): Promise<string[]> {
     const row = await findRow(id);
     if (!row) throw new Error('not an ad of this site');
     const existingLanding = (row.landing ?? {}) as Record<string, any>;
     const logo = patch.logo ?? '';
     const mainImage = patch.mainImage ?? row.main_image ?? '';
+    const columns: Partial<Record<AdColumnKey, string>> = {
+        title: patch.title,
+        cta: patch.cta ?? '',
+        gradient: patch.gradient ?? row.gradient ?? '',
+    };
+    const fitted = fitAdColumns(columns);
     const mergedLanding: Record<string, unknown> = {
         ...existingLanding,
         ...(patch.landing ?? {}),
@@ -911,17 +970,18 @@ export async function updateAdContent(
     mergedLanding._imgV = stampOf(logo, mainImage, mergedLanding as Record<string, any>);
     await strapiPut(`${ENDPOINT}/${encodeURIComponent(id)}`, {
         data: {
-            title: patch.title,
+            title: columns.title,
             subtitle: patch.subtitle ?? '',
             hover_text: patch.hoverText ?? '',
-            cta: patch.cta ?? '',
-            gradient: patch.gradient ?? row.gradient ?? '',
+            cta: columns.cta,
+            gradient: columns.gradient,
             logo,
             main_image: mainImage,
             landing: mergedLanding,
         },
     });
     invalidateAdsCache();
+    return fitted;
 }
 
 /** כל המודעות למסך האדמין (ממתינות + מאושרות + נדחות).

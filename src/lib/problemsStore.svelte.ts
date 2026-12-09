@@ -107,16 +107,23 @@ function load(): Problem[] {
     }
 }
 
-function save(items: Problem[]) {
-    if (!browser) return;
+/** false = לא נשמר (מכסה מלאה / גלישה פרטית). הקורא מודיע למשתמש, אחרת "פרסמתי" נעלם ברענון בלי הסבר */
+function save(items: Problem[]): boolean {
+    if (!browser) return true;
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    } catch {}
+        return true;
+    } catch (e) {
+        console.warn('problemsStore: localStorage save failed', e);
+        return false;
+    }
 }
 
 // reactive store
 class ProblemsStore {
     items = $state<Problem[]>(load());
+    /** השמירה האחרונה ל-localStorage נכשלה: מה שנוסף קיים רק בזיכרון הדף הזה */
+    storageFailed = $state(false);
 
     refresh() {
         this.items = load();
@@ -131,7 +138,7 @@ class ProblemsStore {
             solutions: []
         };
         this.items = [next, ...this.items];
-        save(this.items);
+        this.storageFailed = !save(this.items);
         return next;
     }
 
@@ -142,7 +149,7 @@ class ProblemsStore {
         const p = this.items[idx];
         const updated = { ...p, bounty: p.bounty + amount, backers: (p.backers ?? 1) + 1 };
         this.items = [...this.items.slice(0, idx), updated, ...this.items.slice(idx + 1)];
-        save(this.items);
+        this.storageFailed = !save(this.items);
     }
 
     getById(id: string): Problem | undefined {
@@ -160,7 +167,7 @@ class ProblemsStore {
         };
         const updated = { ...this.items[idx], solutions: [...this.items[idx].solutions, sol] };
         this.items = [...this.items.slice(0, idx), updated, ...this.items.slice(idx + 1)];
-        save(this.items);
+        this.storageFailed = !save(this.items);
         return sol;
     }
 }

@@ -1,6 +1,7 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getAd, isAdOwner, updateAdContent, normalizeLanding } from '$lib/server/adsStore';
+import { getAd, isAdOwner, updateAdContent, normalizeLanding, adWriteSummary } from '$lib/server/adsStore';
+import { retryOnce5xx } from '$lib/server/strapiClient';
 import { ownerCandidateKeys } from '$lib/server/ownership';
 import { notifyAdminsAdEdited } from '$lib/server/adsNotify';
 import { resolveRole } from '$lib/server/adsAdmin';
@@ -42,8 +43,10 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
     const weightIssue = adPayloadIssue(payload);
     if (weightIssue) throw error(413, weightIssue);
 
+    let fitted: string[] = [];
     try {
-        await updateAdContent(params.id, {
+        // כשל שרת רגעי (5xx / אין חיבור) מקבל ניסיון חוזר אחד; PUT חוזר על עצמו בבטחה
+        fitted = await retryOnce5xx('ads/PUT', () => updateAdContent(params.id, {
             title: payload.title,
             subtitle: payload.subtitle,
             hoverText: payload.hoverText ?? '',
@@ -59,9 +62,13 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
             // הייתה מאפסת את מיקום הלוגו, גובה הרצועה וצבע הכותרת
             adStyle: payload.adStyle,
             landing: normalizeLanding(payload.landing),
-        });
+        }));
+        if (fitted.length) {
+            console.warn('ads PUT: fields clipped to 255:', fitted.join(', '), adWriteSummary(payload));
+        }
     } catch (err) {
-        console.error('ads PUT failed:', err);
+        // מה שנשלח, באורכים בלבד (בלי תוכן אישי): "העדכון נכשל" לבדו לא אומר איזה שדה הפיל אותו
+        console.error('ads PUT failed:', err, 'sent:', adWriteSummary(payload, { editor: isOwner ? 'owner' : 'admin' }));
         // תקרת koa-body של Strapi (~1MB) — שגיאה שהמפרסם יכול לתקן בעצמו
         if (err instanceof Error && err.message.includes('→ 413')) {
             throw error(413, t('api.tooHeavy'));
@@ -79,8 +86,9 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
             status: ad.status,
             editorName: session.user.name,
             editorEmail: session.user.email,
+            fitted,
         });
     }
 
-    return json({ ok: true, id: params.id, status: ad.status });
+    return json({ ok: true, id: params.id, status: ad.status, fitted });
 };

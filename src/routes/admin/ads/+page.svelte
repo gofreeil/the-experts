@@ -14,6 +14,27 @@
     // פורט מקבוצות רכישה; עטוף בקופסה כהה כי הרקע באתר ורוד בהיר.
     let { data, form } = $props();
 
+    // תשובת הפעולה האחרונה (אישור/דחייה/הקפאה...) מוצגת בהודעה שנדבקת לראש המסך: הכפתורים נמצאים
+    // עמוק ברשימה, והודעה בראש העמוד נשארה מחוץ למסך ("לחצתי ולא קרה כלום", גם כשהפעולה נכשלה).
+    // ✕ סוגר אותה; תשובה חדשה (אובייקט form חדש) מוצגת שוב.
+    let dismissedForm = $state<unknown>(null);
+    const shownForm = $derived(form && form !== dismissedForm ? form : null);
+
+    // כותרת האתר דבוקה לראש המסך, וההודעה הדבוקה חייבת לשבת מתחתיה (אחרת הכותרת מכסה אותה).
+    // גובה הכותרת משתנה בין נייד לדסקטופ, ולכן נמדד ולא נקבע בקוד.
+    let alertTop = $state(120);
+    $effect(() => {
+        const header = document.querySelector('header');
+        if (!header) return;
+        const measure = () => {
+            alertTop = Math.round(header.getBoundingClientRect().height) + 8;
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(header);
+        return () => ro.disconnect();
+    });
+
     let tab = $state<'pending' | 'approved' | 'rejected' | 'trash'>('pending');
 
     // תקופות שאפשר לקצוב למודעה שכבר באוויר (נספרות מיום האישור)
@@ -289,13 +310,19 @@
     <p style="margin:-0.75rem 0 1rem;text-align:center;font-size:0.85rem;font-weight:700"><a href="https://gofreeil.com/contracts/experts" style="color:#7dd3fc;text-decoration:underline">📜 ההסכם שלי עם הרשת</a></p>
 
     {#if data.backendUnavailable}
-        <div class="admin-alert error">שרת התוכן אינו זמין כרגע — נסו לרענן בעוד רגע.</div>
+        <div class="admin-alert error" style="top: {alertTop}px">שרת התוכן אינו זמין כרגע — נסו לרענן בעוד רגע.</div>
     {/if}
-    {#if form?.message}
-        <div class="admin-alert ok">{form.message}</div>
+    {#if shownForm?.message}
+        <div class="admin-alert ok" role="status" style="top: {alertTop}px">
+            <span>{shownForm.message}</span>
+            <button type="button" class="admin-alert-x" onclick={() => (dismissedForm = form)} aria-label="סגירה">✕</button>
+        </div>
     {/if}
-    {#if form?.error}
-        <div class="admin-alert error">{form.error}</div>
+    {#if shownForm?.error}
+        <div class="admin-alert error" role="alert" style="top: {alertTop}px">
+            <span>{shownForm.error}</span>
+            <button type="button" class="admin-alert-x" onclick={() => (dismissedForm = form)} aria-label="סגירה">✕</button>
+        </div>
     {/if}
 
     <!-- ═══ 1. לוח המלאי — תפוסה ופניוּת ═══ -->
@@ -1170,24 +1197,45 @@
         text-align: center;
     }
 
+    /* sticky: נשארת בראש המסך בזמן גלילה (מתחת לכותרת האתר), אז התשובה לפעולה נראית ליד הכפתור שנלחץ.
+       רקע אטום, כי היא יושבת מעל התוכן */
     .admin-alert {
+        position: sticky;
+        top: 7.5rem; /* ברירת מחדל עד שהמדידה רצה; הערך האמיתי (גובה הכותרת) נכנס inline */
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
         border-radius: 0.75rem;
         padding: 0.75rem 1rem;
         font-size: 0.9rem;
         font-weight: 700;
         margin-bottom: 1rem;
         text-align: center;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
     }
     .admin-alert.ok {
-        background: rgba(34, 197, 94, 0.12);
-        border: 1px solid rgba(34, 197, 94, 0.35);
+        background: #14352b;
+        border: 1px solid rgba(34, 197, 94, 0.5);
         color: #86efac;
     }
     .admin-alert.error {
-        background: rgba(239, 68, 68, 0.12);
-        border: 1px solid rgba(239, 68, 68, 0.35);
+        background: #3a1a22;
+        border: 1px solid rgba(239, 68, 68, 0.55);
         color: #fca5a5;
     }
+    .admin-alert-x {
+        flex-shrink: 0;
+        background: transparent;
+        border: none;
+        color: inherit;
+        font-size: 1rem;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.75;
+    }
+    .admin-alert-x:hover { opacity: 1; }
 
     .sec-title {
         font-size: 1.05rem;

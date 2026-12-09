@@ -6,7 +6,7 @@
 </script>
 
 <script>
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import { browser } from "$app/environment";
     import { goto } from "$app/navigation";
     import { adPlans, planFor, normalizePlanDays, DEFAULT_PLAN_DAYS } from "$lib/adPlans";
@@ -19,6 +19,7 @@
     import { DEFAULT_AD_STYLE, parseAdStyle, lpLogoStyle } from "$lib/adStyle";
     import { planTitle, planShortLabel } from "$lib/adPlans";
     import { useI18n } from "$lib/i18n/context";
+    import { toUrl, LINK_MAX } from "$lib/fieldLimits";
 
     const i18n = useI18n();
 
@@ -51,6 +52,11 @@
     let phone = $state("");
     let whatsapp = $state("");
     let website = $state("");
+    // הכתובת כפי שתישמר: "www.site.co.il" מקבלת https://, כתובת בתוך משפט מחולצת, ומה שאינו כתובת → ריק.
+    // בלי זה הקישור בדף הנחיתה היה href יחסי שבור, או שהשרת מוחק אותו בשקט
+    let siteUrl = $derived(toUrl(website, LINK_MAX));
+    /** מה קרה לכתובת שהוקלדה: "" = תקינה כמות שהיא, "fixed" = תוקנה, "dropped" = לא זוהתה ולא תישמר */
+    let websiteNote = $derived(!website.trim() ? "" : !siteUrl ? "dropped" : siteUrl !== website.trim() ? "fixed" : "");
     let email = $state(data?.layoutUser?.email ?? "");
     /** @type {Array<{ id: number, name: string, price: string, image: string, description: string }>} */
     let products = $state([]);
@@ -133,7 +139,7 @@
                 extended: landingExtended,
                 image: landingImage,
                 advantages: [...landingAdvantages],
-                uniqueness, phone, whatsapp, website, email, address, hours,
+                uniqueness, phone, whatsapp, website: siteUrl, email, address, hours,
                 products: products.map((p) => ({ ...p })),
             },
             ownerCode: payCodeOk ? payCode : "",
@@ -289,6 +295,8 @@
     let payCode = $state("");
     let payCodeOk = $state(false);
     let payCodeError = $state(false);
+    /** הבדיקה עצמה לא הגיעה לשרת / השרת קרס — לא אומרים "הקוד שגוי" על קוד שלא נבדק */
+    let payCodeNet = $state(false);
     let payCodeChecking = $state(false);
     // תקופת הפרסום שהמפרסם בוחר — עוברת לאדמין ומקבעת את ברירת המחדל באישור.
     // נשמרת גם ל-localStorage כדי שהבילדר יציג "הפרסום ירוץ עד" לפי המסלול הזה.
@@ -307,6 +315,7 @@
         if (payCodeChecking || !payCode.trim()) return;
         payCodeChecking = true;
         payCodeError = false;
+        payCodeNet = false;
         try {
             const res = await fetch("/api/ads/verify-code", {
                 method: "POST",
@@ -316,11 +325,13 @@
             const data = res.ok ? await res.json() : null;
             if (data?.ok) {
                 payCodeOk = true;
+            } else if (res.status >= 500) {
+                payCodeNet = true;
             } else {
                 payCodeError = true;
             }
         } catch {
-            payCodeError = true;
+            payCodeNet = true;
         } finally {
             payCodeChecking = false;
         }
@@ -468,7 +479,7 @@
         if (!title) out.push({ label: i18n.t('l.ckTitle'), where: "card" });
         if (!subtitle) out.push({ label: i18n.t('l.ckTagline'), where: "card" });
         if (!hoverText) out.push({ label: i18n.t('l.ckHover'), where: "card" });
-        if (!phone && !website) out.push({ label: i18n.t('l.mfPhone'), where: "landing" });
+        if (!phone && !siteUrl) out.push({ label: i18n.t('l.mfPhone'), where: "landing" });
         if (!landingHeadline && !landingPitch) out.push({ label: i18n.t('l.mfLanding'), where: "landing" });
         return out;
     });
@@ -579,6 +590,10 @@
             }
         } finally {
             submitting = false;
+            // ההודעה ליד הכפתור — גוללים אליה: הגדלת העמוד בשורה אחת יכולה להשאיר אותה מחוץ למסך
+            if (submitError) {
+                tick().then(() => document.getElementById("submit-error")?.scrollIntoView({ block: "center", behavior: "smooth" }));
+            }
         }
     }
 
@@ -683,6 +698,11 @@
                     <div>
                         <label class="field-label" for="l-web">{i18n.t('l.website')}</label>
                         <input id="l-web" type="url" bind:value={website} placeholder="https://my-site.co.il" class="text-input" dir="ltr" />
+                        {#if websiteNote === "fixed"}
+                            <p class="field-note" role="status">{i18n.t('l.websiteFixed', { url: siteUrl })}</p>
+                        {:else if websiteNote === "dropped"}
+                            <p class="field-note warn" role="alert">{i18n.t('l.websiteDropped')}</p>
+                        {/if}
                     </div>
                     <div>
                         <label class="field-label" for="l-mail">{i18n.t('l.emailLabel')}</label>
@@ -889,10 +909,10 @@
                                         {/if}
                                         {#if whatsapp}
                                             <a href="https://wa.me/{whatsapp.replace(/\D/g, '')}" class="landing-cta wa">{i18n.t('landing.whatsapp')}</a>
-                                        {:else if website}
-                                            <a href={website} class="landing-cta">{i18n.t('l.toOurSite')}</a>
+                                        {:else if siteUrl}
+                                            <a href={siteUrl} class="landing-cta">{i18n.t('l.toOurSite')}</a>
                                         {/if}
-                                        {#if !phone && !whatsapp && !website}
+                                        {#if !phone && !whatsapp && !siteUrl}
                                             <span class="landing-cta dim">{i18n.t('l.completeContact')}</span>
                                         {/if}
                                     </div>
@@ -960,12 +980,12 @@
                         {/if}
 
                         <!-- רק מה שלא כבר מופיע ככפתור בהדר — כל פרט קשר פעם אחת -->
-                        {#if email || (website && whatsapp) || address || hours}
+                        {#if email || (siteUrl && whatsapp) || address || hours}
                             <section class="landing-section landing-contact">
-                                {#if email || (website && whatsapp)}
+                                {#if email || (siteUrl && whatsapp)}
                                     <div class="landing-pills">
                                         {#if email}<a class="landing-pill" href="mailto:{email}">✉️ {email}</a>{/if}
-                                        {#if website && whatsapp}<a class="landing-pill" href={website} target="_blank" rel="noopener">{i18n.t('l.site')}</a>{/if}
+                                        {#if siteUrl && whatsapp}<a class="landing-pill" href={siteUrl} target="_blank" rel="noopener">{i18n.t('l.site')}</a>{/if}
                                     </div>
                                 {/if}
                                 {#if address || hours}
@@ -991,7 +1011,7 @@
                     <li class:done={!!title}><span>{title ? "✅" : "⬜"}</span> {i18n.t('l.ckTitle')}</li>
                     <li class:done={!!subtitle}><span>{subtitle ? "✅" : "⬜"}</span> {i18n.t('l.ckTagline')}</li>
                     <li class:done={!!hoverText}><span>{hoverText ? "✅" : "⬜"}</span> {i18n.t('l.ckHover')}</li>
-                    <li class:done={!!(phone || website)}><span>{phone || website ? "✅" : "⬜"}</span> {i18n.t('l.ckContact')}</li>
+                    <li class:done={!!(phone || siteUrl)}><span>{phone || siteUrl ? "✅" : "⬜"}</span> {i18n.t('l.ckContact')}</li>
                     <li class:done={!!(landingHeadline || landingPitch)}><span>{landingHeadline || landingPitch ? "✅" : "⬜"}</span> {i18n.t('l.ckLanding')}</li>
                     <li class:done={products.length > 0}><span>{products.length > 0 ? "✅" : "⬜"}</span> {i18n.t('l.ckProducts')} ({products.length})</li>
                     <li class:done={!!uniqueness}><span>{uniqueness ? "✅" : "⬜"}</span> {i18n.t('l.ckUnique')}</li>
@@ -1051,6 +1071,8 @@
                         </form>
                         {#if payCodeError}
                             <p class="pay-error">{i18n.t('l.codeBad')}</p>
+                        {:else if payCodeNet}
+                            <p class="pay-error">{i18n.t('l.networkError')}</p>
                         {/if}
                     {/if}
                 </div>
@@ -1096,7 +1118,7 @@
                     </p>
                 {/if}
                 {#if submitError}
-                    <p class="submit-error">{editId ? i18n.t('l.saveFailed') : i18n.t('l.sendFailed')}: {submitError}</p>
+                    <p id="submit-error" class="submit-error" role="alert">{editId ? i18n.t('l.saveFailed') : i18n.t('l.sendFailed')}: {submitError}</p>
                 {/if}
 
                 <button type="button" onclick={submitAd} disabled={submitting} aria-disabled={!canSubmit} class="submit-btn" class:enabled={canSubmit && !submitting}>
@@ -1473,6 +1495,11 @@
         color: #9ca3af;
         margin: 0 0 0.5rem;
         line-height: 1.5;
+    }
+    .field-note.warn {
+        color: #fcd34d;
+        font-weight: 700;
+        margin: 0.4rem 0 0;
     }
     .text-input {
         width: 100%;

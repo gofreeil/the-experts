@@ -30,13 +30,26 @@ export const actions: Actions = {
 		try {
 			jwt = await confirmPasswordReset(code, password, fetch);
 		} catch (err) {
+			// בלי הקוד והסיסמה: הסטטוס וההודעה של Strapi ואורך הסיסמה
+			console.warn(
+				'[reset-password] failed:',
+				JSON.stringify({
+					kind: err instanceof RecoveryError ? err.kind : 'unknown',
+					status: err instanceof RecoveryError ? err.status : null,
+					detail: err instanceof RecoveryError ? err.detail : String(err).slice(0, 120),
+					passwordLen: password.length
+				})
+			);
 			if (err instanceof RecoveryError && err.kind === 'invalid') {
 				return failReset(400, t('reset.expired'), true);
+			}
+			// הקישור עדיין תקף, רק הסיסמה לא התקבלה: נשארים בטופס ובוחרים אחרת
+			if (err instanceof RecoveryError && err.kind === 'password') {
+				return failReset(400, t('reset.badPassword'));
 			}
 			if (err instanceof RecoveryError && err.kind === 'rate') {
 				return failReset(429, t('reset.rate'));
 			}
-			console.warn('reset-password failed:', err instanceof Error ? err.message : err);
 			return failReset(503, t('reset.temp'));
 		}
 

@@ -37,6 +37,17 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 		}
 	}
 
-	// כפתור Google/Facebook מוצג רק אם הספק באמת מוגדר (מפתחות ב-env)
-	return { supportWa: await fetchSupportWa(), redirectTo, error: url.searchParams.get('error') ?? null, oauth: oauthEnabled, ssoName };
+	// האימייל שהוקלד בהרשמה ("האימייל כבר רשום — התחברו") מגיע מוכן, לא מקלידים אותו פעמיים
+	const prefill = (url.searchParams.get('email') ?? '').trim().slice(0, 254);
+	// code: הסיבה שהשרת מסר לכניסה שנכשלה (ראו LoginFailed ב-auth.ts) — מאפשר להסביר מה לעשות
+	return {
+		supportWa: await fetchSupportWa(),
+		redirectTo,
+		error: url.searchParams.get('error') ?? null,
+		code: url.searchParams.get('code') ?? null,
+		email: /^[^\s@]+@[^\s@]+$/.test(prefill) ? prefill : '',
+		// כפתור Google/Facebook מוצג רק אם הספק באמת מוגדר (מפתחות ב-env)
+		oauth: oauthEnabled,
+		ssoName
+	};
 };

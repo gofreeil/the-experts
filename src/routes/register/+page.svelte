@@ -2,25 +2,78 @@
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { signIn } from '@auth/sveltekit/client';
 	import { enhance } from '$app/forms';
+	import { tick } from 'svelte';
 	import { useI18n } from '$lib/i18n/context';
+	import { cleanEmail as normalizeEmail, EMAIL_RE } from '$lib/fieldLimits';
 
 	let { data, form } = $props();
 
 	const i18n = useI18n();
 
-	let name = $state('');
-	let email = $state('');
+	// אחרי כישלון שרת (וגם בשליחה בלי JS) השדות חוזרים מהשרת — שום דבר שהוקלד לא נמחק.
+	// ערך התחלתי בלבד, וההקלדה אחר כך שייכת למשתמש, ולכן לא $derived
+	// svelte-ignore state_referenced_locally
+	let name = $state(form?.name ?? '');
+	// svelte-ignore state_referenced_locally
+	let email = $state(form?.email ?? '');
 	let password = $state('');
 	let loading = $state(false);
 	let oauthLoading = $state<'google' | 'facebook' | null>(null);
 
+	/** שגיאה שנוצרה בדפדפן (שדה חסר, אין רשת). שגיאה מהשרת מגיעה ב-form.error */
+	let clientError = $state('');
+	let oauthError = $state('');
+	/** אישור-מייל פעיל: נרשם, אבל אי אפשר להכניס אותו מיד */
+	let confirmEmail = $state('');
+	/** נרשם בהצלחה, אבל הכניסה האוטומטית נכשלה */
+	let autoLoginFailed = $state(false);
+
+	const shownError = $derived(loading ? '' : clientError || form?.error || '');
+	// "האימייל כבר רשום" מקבל כפתורים: היכנסו / שכחתי סיסמה, עם האימייל שהוקלד
+	const emailTaken = $derived(!clientError && form?.kind === 'taken');
+	const cleanEmail = $derived(normalizeEmail(email));
+	const loginHref = $derived(
+		`/login?redirect=${encodeURIComponent(data.redirectTo || '/')}${cleanEmail ? `&email=${encodeURIComponent(cleanEmail)}` : ''}`
+	);
+	const forgotHref = $derived(`/forgot-password${cleanEmail ? `?email=${encodeURIComponent(cleanEmail)}` : ''}`);
+
+	/** גוללים אל ההודעה שליד הכפתור — שגיאה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+	async function showFeedback() {
+		await tick();
+		document.getElementById('register-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+	}
+
+	/**
+	 * בדיקת שדות משלנו, במקום בועת הדפדפן (required): בדפדפני-פנים של וואטסאפ/טלגרם הבועה
+	 * לא מוצגת, והלחיצה נראית כאילו לא עשתה כלום.
+	 */
+	function checkFields(): { message: string; field: 'email' | 'password' } | null {
+		const missing: string[] = [];
+		if (!cleanEmail) missing.push(i18n.t('login.email'));
+		if (!password) missing.push(i18n.t('login.password'));
+		if (missing.length) {
+			return { message: `${i18n.t('form.missing')} ${missing.join(', ')}`, field: cleanEmail ? 'password' : 'email' };
+		}
+		if (!EMAIL_RE.test(cleanEmail)) return { message: i18n.t('register.emailBad'), field: 'email' };
+		if (password.length < 6) return { message: i18n.t('register.pwShort'), field: 'password' };
+		return null;
+	}
+
 	// ב-Auth.js signIn(provider) הוא גם הרשמה וגם התחברות — אין צורך ב-endpoint נפרד.
 	// welcome=new מפעיל את מסך "ברוכים המצטרפים", כמו בהרשמה עם אימייל וסיסמה.
-	function oauth(provider: 'google' | 'facebook') {
+	async function oauth(provider: 'google' | 'facebook') {
 		oauthLoading = provider;
-		const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
-		cbUrl.searchParams.set('welcome', 'new');
-		signIn(provider, { callbackUrl: `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}` });
+		oauthError = '';
+		try {
+			const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
+			cbUrl.searchParams.set('welcome', 'new');
+			await signIn(provider, { callbackUrl: `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}` });
+		} catch (e) {
+			// בלי זה הכפתורים נשארו נעולים (loading) והמשתמש לא ידע למה
+			console.warn('register: oauth sign-in failed', provider, e);
+			oauthLoading = null;
+			oauthError = i18n.t('login.oauthFailed', { provider: provider === 'google' ? 'Google' : 'Facebook' });
+		}
 	}
 </script>
 
@@ -34,46 +87,106 @@
 			<p class="mt-1 text-sm text-gray-400">{i18n.t('register.subtitle')}</p>
 		</div>
 
-		{#if form?.error}
-			<div class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-				{form.error}
+		{#if confirmEmail}
+			<!-- אישור-מייל פעיל: המשתמש נוצר, אבל חייב ללחוץ על הקישור שבמייל לפני הכניסה -->
+			<div role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-4 text-center text-sm text-emerald-200">
+				<p class="mb-1 text-base font-black">{i18n.t('register.confirmTitle')}</p>
+				<p class="leading-relaxed">{i18n.t('register.confirmBody', { email: confirmEmail })}</p>
+				<a href={loginHref} class="mt-3 inline-block font-bold text-purple-300 underline hover:text-purple-200">{i18n.t('register.existsLogin')}</a>
 			</div>
-		{/if}
-
+		{:else}
+		<!-- novalidate: הבדיקה שלנו (checkFields), לא בועת הדפדפן שלא מוצגת בדפדפני-פנים -->
 		<form
 			method="POST"
-			use:enhance={() => {
+			novalidate
+			use:enhance={({ cancel }) => {
+				// שליחה כבר בדרך (Enter, לחיצה חוזרת) — לא שולחים שוב
+				if (loading) return cancel();
+				clientError = '';
+				autoLoginFailed = false;
+				const problem = checkFields();
+				if (problem) {
+					clientError = problem.message;
+					void showFeedback();
+					tick().then(() => document.querySelector<HTMLElement>(`[name="${problem.field}"]`)?.focus({ preventScroll: true }));
+					return cancel();
+				}
 				loading = true;
 				return async ({ result, update }) => {
-					if (result.type === 'success') {
-						// נרשם ב-Strapi המשותף — מתחברים אוטומטית.
-						// welcome=new מפעיל את מסך "ברוכים המצטרפים" עם רשת האתרים.
-						const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
-						cbUrl.searchParams.set('welcome', 'new');
-						await signIn('credentials', {
-							email: email.trim().toLowerCase(),
-							password,
-							callbackUrl: `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}`
-						});
-					} else {
-						loading = false;
-						await update();
+					// נשארים במצב "טוען" רק כשבאמת עוברים דף; בכל מסלול אחר הכפתור חוזר לחיים
+					let navigating = false;
+					try {
+						if (result.type === 'success') {
+							const ok = result.data as { confirmRequired?: boolean; email?: string } | undefined;
+							if (ok?.confirmRequired) {
+								confirmEmail = ok.email ?? cleanEmail;
+								return;
+							}
+							// נרשם ב-Strapi המשותף — מתחברים אוטומטית.
+							// welcome=new מפעיל את מסך "ברוכים המצטרפים" עם רשת האתרים.
+							const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
+							cbUrl.searchParams.set('welcome', 'new');
+							const dest = `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}`;
+							const res = await signIn('credentials', { email: cleanEmail, password, redirect: false, callbackUrl: dest });
+							if (res?.error) {
+								// החשבון נוצר; רק הכניסה האוטומטית נכשלה — לא מתחילים הכול מחדש
+								console.warn('register: auto sign-in after register failed', res.code ?? res.error);
+								autoLoginFailed = true;
+								return;
+							}
+							navigating = true;
+							window.location.href = dest;
+							return;
+						}
+						// תקלת רשת / שרת שלא ענה: לא מרנדרים דף שגיאה (הוא מוחק את מה שמולא)
+						if (result.type === 'error') {
+							clientError = i18n.t('form.network');
+							return;
+						}
+						await update({ reset: false });
+					} catch (e) {
+						console.warn('register: submit handling failed', e);
+						clientError = i18n.t('form.network');
+					} finally {
+						if (!navigating) {
+							loading = false;
+							if (clientError || autoLoginFailed || result.type === 'failure') void showFeedback();
+						}
 					}
 				};
 			}}
 			class="space-y-4"
 		>
-			<input name="name" bind:value={name} placeholder={i18n.t('register.fullName')}
+			<input name="name" bind:value={name} maxlength="60" autocomplete="name" placeholder={i18n.t('register.fullName')}
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
-			<input name="email" type="email" required bind:value={email} placeholder={i18n.t('login.email')} autocomplete="email"
+			<input name="email" type="email" required bind:value={email} maxlength="254" inputmode="email" autocapitalize="none" spellcheck="false" placeholder={i18n.t('login.email')} autocomplete="email"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
-			<PasswordInput name="password" required bind:value={password} placeholder={i18n.t('register.passwordPh')} autocomplete="new-password"
+			<PasswordInput name="password" required bind:value={password} maxlength={128} placeholder={i18n.t('register.passwordPh')} autocomplete="new-password"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
+
+			<!-- המשוב ליד הכפתור, בטווח הראייה: שגיאה בראש הכרטיס נשארה מחוץ למסך -->
+			{#if shownError || autoLoginFailed}
+				<div id="register-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-300">
+					<p>{autoLoginFailed ? i18n.t('register.autoLoginFailed') : shownError}</p>
+					{#if emailTaken || autoLoginFailed}
+						<div class="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-bold">
+							<a href={loginHref} class="text-purple-300 underline hover:text-purple-200">{i18n.t('register.existsLogin')}</a>
+							{#if emailTaken}<a href={forgotHref} class="text-purple-300 underline hover:text-purple-200">{i18n.t('register.existsForgot')}</a>{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+
 			<button type="submit" disabled={loading}
 				class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-3.5 font-bold text-white transition hover:from-blue-500 hover:to-purple-500 disabled:opacity-60">
 				{loading ? i18n.t('register.submitting') : i18n.t('register.title')}
 			</button>
 		</form>
+		{/if}
+
+		{#if oauthError}
+			<p role="alert" class="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-300">{oauthError}</p>
+		{/if}
 
 		{#if data.oauth?.google || data.oauth?.facebook}
 		<div class="my-5 flex items-center gap-3">

@@ -324,6 +324,8 @@ export const he = {
 	'l.uniqueB': 'למה דווקא אתם ולא המתחרים? (עד 500 תווים)',
 	'l.uploadImage': 'העלו תמונה',
 	'l.website': '🌐 אתר אינטרנט',
+	'l.websiteFixed': 'הקישור יישמר כ-{url}',
+	'l.websiteDropped': 'לא זוהתה כאן כתובת אתר, ולכן היא לא תישמר. כתבו אותה כמו www.my-site.co.il או https://my-site.co.il, או השאירו ריק.',
 	'l.whatsapp': '💬 וואטסאפ'
 } satisfies Record<string, Message>;
 
@@ -650,5 +652,7 @@ export const en = {
 	'l.uniqueB': 'Why you and not the competition? (up to 500 characters)',
 	'l.uploadImage': 'Upload an image',
 	'l.website': '🌐 Website',
+	'l.websiteFixed': 'The link will be saved as {url}',
+	'l.websiteDropped': 'No website address was recognized here, so it won’t be saved. Write it like www.my-site.co.il or https://my-site.co.il, or leave it empty.',
 	'l.whatsapp': '💬 WhatsApp'
 } satisfies Record<keyof typeof he, Message>;

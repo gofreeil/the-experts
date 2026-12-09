@@ -1,13 +1,64 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { tick } from 'svelte';
 	import { useI18n } from '$lib/i18n/context';
+	import { cleanEmail, EMAIL_RE } from '$lib/fieldLimits';
 
 	let { data, form } = $props();
 
 	const i18n = useI18n();
 
-	let email = $state(data.email || '');
+	// ערך התחלתי (כתובת מהקישור, או מה שהוקלד לפני כישלון בשליחה בלי JS); ההקלדה אחר כך שייכת למשתמש
+	// svelte-ignore state_referenced_locally
+	let email = $state(form?.email || data.email || '');
 	let loading = $state(false);
+	/** שגיאה שנוצרה בדפדפן (שדה ריק, אין רשת). שגיאה מהשרת מגיעה ב-form.error */
+	let clientError = $state('');
+	const shownError = $derived(loading ? '' : clientError || form?.error || '');
+
+	/** גוללים אל ההודעה שליד הכפתור — הודעה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+	async function showFeedback() {
+		await tick();
+		document.getElementById('forgot-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+	}
+
+	/** בדיקה משלנו, לא בועת הדפדפן (required): בדפדפני-פנים של וואטסאפ/טלגרם היא לא מוצגת */
+	function emailProblem(): string {
+		const mail = cleanEmail(email);
+		if (!mail) return `${i18n.t('form.missing')} ${i18n.t('forgot.yourEmail')}`;
+		return EMAIL_RE.test(mail) ? '' : i18n.t('forgot.invalidEmail');
+	}
+
+	/** validate=false בטופס "שלחו שוב": הכתובת כבר נשלחה ואושרה */
+	const submit =
+		(validate: boolean): SubmitFunction =>
+		({ cancel }) => {
+			// שליחה כבר בדרך (Enter, לחיצה חוזרת) — לא שולחים שוב
+			if (loading) return cancel();
+			clientError = '';
+			const problem = validate ? emailProblem() : '';
+			if (problem) {
+				clientError = problem;
+				void showFeedback();
+				tick().then(() => document.getElementById('forgot-email')?.focus({ preventScroll: true }));
+				return cancel();
+			}
+			loading = true;
+			return async ({ result, update }) => {
+				try {
+					// תקלת רשת: לא מרנדרים דף שגיאה (הוא מוחק את מה שהוקלד)
+					if (result.type === 'error') clientError = i18n.t('form.network');
+					else await update({ reset: false });
+				} catch (e) {
+					console.warn('forgot-password: submit handling failed', e);
+					clientError = i18n.t('form.network');
+				} finally {
+					loading = false;
+					if (clientError || result.type === 'failure') void showFeedback();
+				}
+			};
+		};
 	// בפועל השרת מגביל לשליחה אחת ל-45 שניות לכתובת; מעט מעל כדי שהלחיצה החוזרת תמיד תשלח.
 	const COOLDOWN = 50;
 	let cooldown = $state(0);
@@ -80,17 +131,7 @@
 					<li>{i18n.t('forgot.tip3')}</li>
 				</ul>
 
-				<form
-					method="POST"
-					action="?/send"
-					use:enhance={() => {
-						loading = true;
-						return async ({ update }) => {
-							await update({ reset: false });
-							loading = false;
-						};
-					}}
-				>
+				<form method="POST" action="?/send" use:enhance={submit(false)}>
 					<input type="hidden" name="email" value={sentTo} />
 					<button
 						type="submit"
@@ -101,9 +142,9 @@
 					</button>
 				</form>
 
-				{#if form?.error}
-					<div role="alert" class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-						{form.error}
+				{#if shownError}
+					<div id="forgot-feedback" role="alert" class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+						{shownError}
 					</div>
 				{/if}
 
@@ -120,28 +161,23 @@
 					</p>
 				</div>
 
-				<form
-					method="POST"
-					action="?/send"
-					class="space-y-4"
-					use:enhance={() => {
-						loading = true;
-						return async ({ update }) => {
-							await update({ reset: false });
-							loading = false;
-						};
-					}}
-				>
+				<!-- novalidate: הבדיקה שלנו (emailProblem) מציגה את ההודעה ליד הכפתור; בועת ה-required
+				     של הדפדפן לא מוצגת בדפדפני-פנים של וואטסאפ/טלגרם -->
+				<form method="POST" action="?/send" novalidate class="space-y-4" use:enhance={submit(true)}>
 					<label class="block">
 						<span class="mb-1.5 block text-sm text-gray-300">{i18n.t('forgot.yourEmail')}</span>
 						<!-- svelte-ignore a11y_autofocus -->
 						<input
+							id="forgot-email"
 							type="email"
 							name="email"
 							bind:value={email}
 							placeholder="name@example.com"
 							autocomplete="email"
 							inputmode="email"
+							autocapitalize="none"
+							spellcheck="false"
+							maxlength="254"
 							dir="ltr"
 							autofocus
 							required
@@ -149,9 +185,9 @@
 						/>
 					</label>
 
-					{#if form?.error}
-						<div role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-							{form.error}
+					{#if shownError}
+						<div id="forgot-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+							{shownError}
 						</div>
 					{/if}
 

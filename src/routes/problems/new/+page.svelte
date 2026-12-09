@@ -3,7 +3,10 @@
     import { teamSources, teamsFor } from '$lib/teamsData';
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
+    import { tick } from 'svelte';
     import { useI18n } from '$lib/i18n/context';
+    import type { MessageKey } from '$lib/i18n/translate';
+    import { toAmount } from '$lib/fieldLimits';
 
     const i18n = useI18n();
     const teams = $derived(teamsFor(i18n.locale));
@@ -20,22 +23,47 @@
     let type = $state<ProblemType>(qType === 'community' ? 'community' : 'individual');
     let posterName = $state('');
     let contact = $state('');
-    let bounty = $state<number | null>(qBounty > 0 && qBounty <= 1_000_000 ? Math.round(qBounty) : null);
+    // טקסט ולא type="number": שדה מספר דוחה "1,500" ו-"₪" ומשאיר את הערך ריק בלי שום הסבר
+    const MAX_BOUNTY = 1_000_000;
+    let bountyText = $state(qBounty > 0 && qBounty <= MAX_BOUNTY ? String(Math.round(qBounty)) : '');
 
     let submitting = $state(false);
     let error = $state('');
 
-    let isValid = $derived(
-        title.trim().length >= 5 &&
-        description.trim().length >= 20 &&
-        posterName.trim().length >= 2 &&
-        contact.trim().length >= 5 &&
-        typeof bounty === 'number' && bounty > 0
-    );
+    /** גוללים אל ההודעה שליד הכפתור — הודעה מחוץ למסך נראית כמו "לחצתי ולא קרה כלום" */
+    async function showFeedback() {
+        await tick();
+        document.getElementById('problem-feedback')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
 
-    function submit() {
-        if (!isValid) {
-            error = i18n.t('newProblem.invalid');
+    /**
+     * מה חסר, לפי סדר השדות בטופס, ובאיזה שדה להתמקד. בדיקה משלנו במקום כפתור כבוי:
+     * כפתור נעול בלי הסבר נראה כמו "לחצתי ולא קרה כלום".
+     */
+    function check(): { message: string; field: string } | null {
+        const lacking: { field: string; label: string }[] = [];
+        const minLen = (field: string, label: MessageKey, value: string, n: number) => {
+            if (value.trim().length < n) lacking.push({ field, label: `${i18n.t(label)} (${i18n.t('newProblem.minChars', { n })})` });
+        };
+        minLen('title', 'newProblem.problemTitle', title, 5);
+        minLen('description', 'newProblem.description', description, 20);
+        const amount = toAmount(bountyText);
+        if (amount === null || amount > MAX_BOUNTY) {
+            lacking.push({ field: 'bounty', label: `${i18n.t('newProblem.budget')} (${i18n.t('newProblem.amountBad')})` });
+        }
+        minLen('posterName', 'newProblem.displayName', posterName, 2);
+        minLen('contact', 'newProblem.contact', contact, 5);
+        if (!lacking.length) return null;
+        return { message: `${i18n.t('form.missing')} ${lacking.map((l) => l.label).join(' · ')}`, field: lacking[0].field };
+    }
+
+    async function submit() {
+        if (submitting) return;
+        const bad = check();
+        if (bad) {
+            error = bad.message;
+            void showFeedback();
+            tick().then(() => document.getElementById(bad.field)?.focus({ preventScroll: true }));
             return;
         }
         error = '';
@@ -47,9 +75,18 @@
             type,
             posterName: posterName.trim(),
             contact: contact.trim(),
-            bounty: bounty as number
+            bounty: toAmount(bountyText) as number
         });
-        goto(`/problems/${created.id}`);
+        const dest = `/problems/${created.id}`;
+        try {
+            await goto(dest);
+        } catch (e) {
+            // ניווט בתוך הדף נכשל: טעינה מלאה (הבעיה כבר נשמרה) במקום להשאיר את הכפתור על "מעלה..."
+            console.warn('problems/new: navigation failed, falling back to full load', e);
+            window.location.assign(dest);
+        } finally {
+            submitting = false;
+        }
     }
 </script>
 
@@ -61,7 +98,8 @@
     <h1 class="title">{i18n.t('newProblem.title')}</h1>
     <p class="subtitle">{i18n.t('newProblem.subtitle')}</p>
 
-    <form class="form" onsubmit={(e) => { e.preventDefault(); submit(); }}>
+    <!-- novalidate: הבדיקה שלנו (check) מציגה מה חסר ליד הכפתור; בועת הדפדפן לא מוצגת בדפדפני-פנים של וואטסאפ/טלגרם -->
+    <form class="form" novalidate onsubmit={(e) => { e.preventDefault(); submit(); }}>
         <div class="field">
             <label for="type">{i18n.t('newProblem.who')}</label>
             <div class="type-chips">
@@ -105,7 +143,8 @@
 
             <div class="field">
                 <label for="bounty">{i18n.t('newProblem.budget')}</label>
-                <input id="bounty" type="number" bind:value={bounty} min="1" step="50"
+                <input id="bounty" type="text" inputmode="numeric" autocomplete="off" maxlength="12"
+                       bind:value={bountyText}
                        placeholder={i18n.t('newProblem.budgetPh')} />
             </div>
         </div>
@@ -113,23 +152,23 @@
         <div class="row">
             <div class="field">
                 <label for="posterName">{i18n.t('newProblem.displayName')}</label>
-                <input id="posterName" type="text" bind:value={posterName}
+                <input id="posterName" type="text" bind:value={posterName} maxlength="60" autocomplete="name"
                        placeholder={i18n.t('newProblem.displayNamePh')} />
             </div>
 
             <div class="field">
                 <label for="contact">{i18n.t('newProblem.contact')}</label>
-                <input id="contact" type="text" bind:value={contact}
+                <input id="contact" type="text" bind:value={contact} maxlength="120"
                        placeholder={i18n.t('newProblem.contactPh')} />
             </div>
         </div>
 
         {#if error}
-            <div class="error">{error}</div>
+            <div id="problem-feedback" class="error" role="alert">{error}</div>
         {/if}
 
         <div class="actions">
-            <button type="submit" class="btn-primary" disabled={!isValid || submitting}>
+            <button type="submit" class="btn-primary" disabled={submitting}>
                 {submitting ? i18n.t('newProblem.posting') : `🚀 ${i18n.t('newProblem.publish')}`}
             </button>
             <a href="/problems" class="btn-ghost">{i18n.t('common.cancel')}</a>
