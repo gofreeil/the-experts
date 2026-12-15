@@ -5,6 +5,7 @@
 // ============================================================
 
 import { env } from '$env/dynamic/private';
+import { isViewingAsOther } from './viewAs';
 
 export const STRAPI_URL = env.STRAPI_URL || 'http://localhost:1337';
 const STRAPI_TOKEN = env.STRAPI_TOKEN ?? '';
@@ -72,7 +73,23 @@ export async function strapiGet<T = unknown>(
     throw lastError!;
 }
 
+/** "התחבר כ…" (viewAs.ts) — צפייה בשם אדם אחר לקריאה בלבד: שום כתיבה לא יוצאת בשמו/ה */
+export class ViewAsReadOnlyError extends Error {
+    constructor(method: string, path: string) {
+        super(`[view-as] read-only: ${method} ${path} not sent`);
+        this.name = 'ViewAsReadOnlyError';
+    }
+}
+
+/** רשת הביטחון של "התחבר כ…": ה-hook כבר חוסם בקשות שינוי, וכאן נעצרת כל כתיבה שבכל זאת הגיעה */
+function guardViewAs(method: string, path: string): void {
+    if (!isViewingAsOther()) return;
+    console.info(`[view-as] read-only: skipped ${method} ${path}`);
+    throw new ViewAsReadOnlyError(method, path);
+}
+
 export async function strapiPost<T = unknown>(path: string, body: unknown, jwt?: string): Promise<T> {
+    guardViewAs('POST', path);
     const res = await fetch(STRAPI_URL + path, {
         method:  'POST',
         headers: getHeaders(jwt),
@@ -87,6 +104,7 @@ export async function strapiPost<T = unknown>(path: string, body: unknown, jwt?:
 }
 
 export async function strapiPut<T = unknown>(path: string, body: unknown, jwt?: string): Promise<T> {
+    guardViewAs('PUT', path);
     const res = await fetch(STRAPI_URL + path, {
         method:  'PUT',
         headers: getHeaders(jwt),
@@ -123,6 +141,7 @@ export async function retryOnce5xx<T>(label: string, fn: () => Promise<T>): Prom
 }
 
 export async function strapiDelete(path: string, jwt?: string): Promise<void> {
+    guardViewAs('DELETE', path);
     const res = await fetch(STRAPI_URL + path, {
         method:  'DELETE',
         headers: getHeaders(jwt),
@@ -198,6 +217,7 @@ export async function findStrapiUpUsers(params: Record<string, string>): Promise
 
 /** PUT /api/users/:id (users-permissions) — משתמש ב-STRAPI_TOKEN. */
 export async function updateStrapiUpUser(id: number, data: Record<string, unknown>): Promise<void> {
+    guardViewAs('PUT', `/api/users/${id}`);
     const res = await fetch(STRAPI_URL + `/api/users/${id}`, {
         method:  'PUT',
         headers: getHeaders(),

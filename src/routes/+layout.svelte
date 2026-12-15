@@ -19,6 +19,7 @@
 	import { beforeNavigate } from "$app/navigation";
 	import { navigating } from "$app/state";
 	import { closeAdPopup } from "$lib/adPopupStore";
+	import { onMount } from "svelte";
 
 	let { children, data } = $props();
 
@@ -35,6 +36,42 @@
 	beforeNavigate(() => {
 		closeAdPopup();
 	});
+
+	// תפקיד ניהול של מי שבסשן (בצפייה "התחבר כ…" — של האדם שבשמו צופים), מ-/api/me אחרי הטעינה
+	let isAdmin = $state(false);
+	$effect(() => {
+		const uid = data.user?.id;
+		isAdmin = false;
+		if (!uid) return;
+		let live = true;
+		fetch('/api/me')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((out) => {
+				if (live) isAdmin = !!out?.admin;
+			})
+			.catch(() => {
+				/* בלי רשת — בלי אפשרויות ניהול בתפריט */
+			});
+		return () => {
+			live = false;
+		};
+	});
+	// צפייה פעילה ב"התחבר כ…" (עוגיית view_as_on) — אז הדרך חזרה היא הפס הצף, לא התפריט
+	let viewing = $state(false);
+	onMount(() => {
+		viewing = /(?:^|;\s*)view_as_on=/.test(document.cookie);
+	});
+
+	// "הכנס כאורח" מתפריט הפרופיל בנייד (השרת: /api/view-as)
+	async function viewAsGuest() {
+		const res = await fetch('/api/view-as', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ mode: 'guest' })
+		}).catch(() => null);
+		if (!res?.ok) return alert('לא הצלחנו לעבור לתצוגת אורח — בדקו את החיבור ונסו שוב');
+		location.href = '/';
+	}
 
 	// המשתמש המחובר, כפי שההדר והמגירה בנייד מציגים אותו (null = אנונימי)
 	const currentUser = $derived(
@@ -66,11 +103,16 @@
 <CoinAnimation />
 <MobileAdsDrawer currentUser={currentUser ?? undefined} />
 <MobileAdPopup />
-<!-- מתג "כניסה כמשתמש רגיל" למנהלים (צף בפינה) -->
-<ViewAsUser uid={data.user?.id} />
+<!-- "התחבר כ…" למנהלים: הפס הצף (בחירה, ובצפייה — בשם מי צופים וחזרה) -->
+<ViewAsUser admin={isAdmin} uid={data.user?.id} />
 <ProfileQuickMenu
-	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/problems/new', icon: '➕', label: 'בעיה חדשה' }, { href: '/problems', icon: '🧩', label: 'הבעיות' }, { href: '/experts', icon: '🎓', label: 'המומחים' }, { href: '/about/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }] : []}
-	adminItems={[{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }]} userToggle={{ guest: true, uid: data.user?.id }}
+	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/problems/new', icon: '➕', label: 'בעיה חדשה' }, { href: '/problems', icon: '🧩', label: 'הבעיות' }, { href: '/experts', icon: '🎓', label: 'המומחים' }, { href: '/about/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }, ...(isAdmin ? [{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }] : [])] : []}
+	views={isAdmin && !viewing
+		? [
+				{ icon: '👥', label: 'התחבר כ…', pick: () => dispatchEvent(new Event('view-as:open')) },
+				{ icon: '👻', label: 'הכנס כאורח', pick: viewAsGuest }
+			]
+		: []}
 />
 <div class="site-bg min-h-screen flex flex-col">
 	<BuildNotice />
