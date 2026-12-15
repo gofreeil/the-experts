@@ -70,7 +70,25 @@
             ></div>
         </div>
 
-        {#if ad.card}
+        {#if ad.card?.style?.readyMade}
+        <!-- פרסומת מוכנה: התמונה שהמפרסם עיצב (ריבוע 1:1, READY_MADE_MOBILE)
+             כמו שהיא, וכולה קישור. בלי קובץ לנייד מוצג קובץ המחשב, מוקטן. -->
+        <button
+            onclick={handleClose}
+            class="close-countdown"
+            aria-label={i18n.t('common.close')}
+        >
+            {countdown}
+        </button>
+        <a
+            href={ad.href}
+            aria-label={ad.title}
+            onclick={() => { trackAdClick(ad.adId); closeAdPopup(); }}
+            class="block aspect-square w-full bg-[#0f172a]"
+        >
+            <img src={ad.card.image} alt={ad.title} decoding="async" class="w-full h-full object-contain" />
+        </a>
+        {:else if ad.card}
         <!-- פרסומת משולמת: אותו כרטיס בדיוק כמו התצוגה בשלב 7 בבילדר.
              דף הנחיתה (/ads/<id>) הוא יעד פנימי ונפתח באותה לשונית. -->
         <MobileAdCard

@@ -93,6 +93,25 @@
                 {@const ad = item.ad}
                 {@const st = styleOf(ad)}
                 {@const cornerSide = logoCornerSide(st, Boolean(ad.logo))}
+                {#if st.readyMade}
+                <!-- פרסומת מוכנה: התמונה שהמפרסם עיצב בעצמו, כמו שהיא. 3:10 =
+                     ‏144×480, המידות שהבילדר מבקש (READY_MADE_DESKTOP). contain:
+                     קובץ ביחס אחר מקבל פסים כהים ולא נחתך לו הטקסט. -->
+                <a
+                    href="/ads/{ad.id}"
+                    onclick={() => trackAdClick(ad.id)}
+                    aria-label={ad.title}
+                    class="relative block aspect-[3/10] w-full overflow-hidden rounded-lg bg-gray-900 shadow-lg transition-transform hover:scale-105"
+                >
+                    <img
+                        src={ad.mainImage}
+                        alt={ad.title}
+                        loading="lazy"
+                        decoding="async"
+                        class="h-full w-full object-contain"
+                    />
+                </a>
+                {:else}
                 <!-- מודעה אמיתית מהבילדר — קליק מוביל לדף הנחיתה המקומי.
                      הכרטיס זהה אחד-לאחד לכרטיס של קהילה בשכונה (מידות, שכבות,
                      צבעים, טיפוגרפיה), כדי שמודעה שהופצה משם לא תצטרך שום התאמה. -->
@@ -181,6 +200,7 @@
                     </div>
                     {/if}
                 </a>
+                {/if}
             {:else if item.kind === 'pending'}
                 <!-- שלד בזמן הטעינה הראשונה — ניטרלי, בלי "מקום פרסום זה"
                      ובלי מספור, כדי שהטור לא ייראה פנוי לרגע ואז יקפוץ -->

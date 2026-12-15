@@ -100,6 +100,8 @@
             mobTitleX: base.mobTitleX, mobTitleY: base.mobTitleY,
             mobSubX: base.mobSubX, mobSubY: base.mobSubY,
             mobCtaX: base.mobCtaX, mobCtaY: base.mobCtaY,
+            // פרסומת מוכנה נפתחת בבונה במצב "יש לי פרסומת מוכנה"
+            readyMade: base.readyMade,
             hoverText: ad.hoverText ?? '',
             cta: ad.cta ?? '',
             gradient: ad.gradient ?? '',

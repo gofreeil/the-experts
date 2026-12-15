@@ -326,7 +326,29 @@ export const he = {
 	'l.website': '🌐 אתר אינטרנט',
 	'l.websiteFixed': 'הקישור יישמר כ-{url}',
 	'l.websiteDropped': 'לא זוהתה כאן כתובת אתר, ולכן היא לא תישמר. כתבו אותה כמו www.my-site.co.il או https://my-site.co.il, או השאירו ריק.',
-	'l.whatsapp': '💬 וואטסאפ'
+	'l.whatsapp': '💬 וואטסאפ',
+	// ===== פרסומת מוכנה (תמונה גמורה מהמפרסם) =====
+	'b.rmSwitchAria': 'איך בונים את הפרסומת',
+	'b.rmDesign': 'לעצב כאן, שלב אחר שלב',
+	'b.rmDesignTip': 'מעלים תמונה, לוגו וטקסטים, והבונה מרכיב מהם פרסומת מעוצבת',
+	'b.rmReady': 'יש לי פרסומת מוכנה',
+	'b.rmReadyTip': 'כבר עיצבתם פרסומת (אצל מעצב, בקנבה וכו׳)? מעלים אותה כמו שהיא, במידות שכתובות כאן',
+	'b.rmHelp': 'מעלים את הפרסומת הגמורה, עם הטקסט והלוגו שבתוכה. היא תוצג בדיוק כך, בלי שום תוספת מעליה. אלה המידות:',
+	'b.rmDesktop': 'במחשב: טור הפרסומות',
+	'b.rmMobile': 'בנייד: חלונית קופצת',
+	'b.rmPx': 'פיקסלים',
+	'b.rmRatio': 'יחס',
+	'b.rmMobileOptional': 'לא חובה. בלי קובץ לנייד תוצג שם הפרסומת של המחשב, מוקטנת.',
+	'b.rmRatioOff': 'היחס שונה מהמשבצת, ולכן יוצגו פסים כהים מסביב.',
+	'b.rmTooSmall': 'הקובץ קטן, ועלול להיראות מטושטש.',
+	'b.rmDimsNote': 'הקובץ שלך {w}×{h}. {why} מומלץ {want}.',
+	'b.rmTitleLabel': 'שם העסק / כותרת הפרסומת',
+	'b.rmTitleTip': 'לא מוצג על הפרסומת. משמש לזיהוי שלה באזור האישי ובניהול, ולקוראי מסך.',
+	'b.rmMissingDesktop': 'קובץ הפרסומת למחשב',
+	'b.rmMissingTitle': 'שם העסק / כותרת',
+	'b.rmDropNoFile': 'נגרר קישור ולא קובץ (גרירה מתוך חלון דפדפן). שמרו את התמונה במחשב וגררו את הקובץ, או לחצו על המשבצת ובחרו אותו.',
+	'l.ckRmImage': 'הפרסומת המוכנה',
+	'l.ckRmTitle': 'שם העסק / כותרת'
 } satisfies Record<string, Message>;
 
 export const en = {
@@ -654,5 +676,27 @@ export const en = {
 	'l.website': '🌐 Website',
 	'l.websiteFixed': 'The link will be saved as {url}',
 	'l.websiteDropped': 'No website address was recognized here, so it won’t be saved. Write it like www.my-site.co.il or https://my-site.co.il, or leave it empty.',
-	'l.whatsapp': '💬 WhatsApp'
+	'l.whatsapp': '💬 WhatsApp',
+	// ===== Ready-made ad (a finished image from the advertiser) =====
+	'b.rmSwitchAria': 'How to build the ad',
+	'b.rmDesign': 'Design it here, step by step',
+	'b.rmDesignTip': 'Upload a photo, logo and texts, and the builder turns them into a designed ad',
+	'b.rmReady': 'I have a ready-made ad',
+	'b.rmReadyTip': 'Already designed an ad (by a designer, in Canva, etc.)? Upload it as is, in the sizes shown here',
+	'b.rmHelp': 'Upload the finished ad, with its text and logo inside. It is shown exactly like this, with nothing on top. These are the sizes:',
+	'b.rmDesktop': 'Desktop: the ads column',
+	'b.rmMobile': 'Mobile: pop-up window',
+	'b.rmPx': 'pixels',
+	'b.rmRatio': 'ratio',
+	'b.rmMobileOptional': 'Optional. Without a mobile file, the desktop ad is shown there, scaled down.',
+	'b.rmRatioOff': 'The ratio differs from the slot, so dark bars will show around it.',
+	'b.rmTooSmall': 'The file is small and may look blurry.',
+	'b.rmDimsNote': 'Your file is {w}×{h}. {why} Recommended: {want}.',
+	'b.rmTitleLabel': 'Business name / ad title',
+	'b.rmTitleTip': 'Not shown on the ad. Used to identify it in your account and in admin, and for screen readers.',
+	'b.rmMissingDesktop': 'the desktop ad file',
+	'b.rmMissingTitle': 'business name / title',
+	'b.rmDropNoFile': 'A link was dropped, not a file (dragging from a browser window). Save the image to your computer and drag the file, or click the slot and choose it.',
+	'l.ckRmImage': 'The ready-made ad',
+	'l.ckRmTitle': 'Business name / title'
 } satisfies Record<keyof typeof he, Message>;

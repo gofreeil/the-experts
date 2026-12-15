@@ -43,7 +43,16 @@
         <div class="ad-int-card">
             <span class="ad-int-badge">{i18n.t('ads.badge')}</span>
 
-            {#if ad.card}
+            {#if ad.card?.style?.readyMade}
+            <!-- פרסומת מוכנה: התמונה שהמפרסם עיצב (ריבוע 1:1, READY_MADE_MOBILE)
+                 כמו שהיא, בלי כותרת ורצועה מעליה. נפתחת בלשונית חדשה, כמו הכרטיס. -->
+            <a href={ad.href} target="_blank" rel="noopener noreferrer"
+               aria-label={ad.title}
+               onclick={() => trackAdClick(ad.adId)}
+               class="ad-int-mcard ad-int-ready">
+                <img src={ad.card.image} alt={ad.title} draggable="false" decoding="async" />
+            </a>
+            {:else if ad.card}
             <!-- מודעה מהבילדר: אותו כרטיס נייד של שלב 7 (לוגו, עיצוב, תמונה
                  ייעודית לנייד והזזת הטקסטים) — מה שהמפרסם ראה הוא מה שמוצג.
                  הכפתור פותח את המפרסם בלשונית חדשה, בלי לעצור את הספירה. -->
@@ -172,6 +181,20 @@
     }
     /* מרווח עליון כדי שתג "פרסומת" לא יכסה את כותרת הכרטיס */
     .ad-int-mcard { margin-top: 1.4rem; }
+    /* פרסומת מוכנה: ריבוע, כל התמונה נראית (contain) */
+    .ad-int-ready {
+        display: block;
+        aspect-ratio: 1 / 1;
+        border-radius: 1rem;
+        overflow: hidden;
+        background: #0f172a;
+    }
+    .ad-int-ready img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        -webkit-user-drag: none;
+    }
     .ad-int-emoji { font-size: 3rem; line-height: 1; }
     .ad-int-title { font-size: 1.25rem; font-weight: 900; line-height: 1.2; }
     .ad-int-desc { font-size: 0.9rem; line-height: 1.4; opacity: 0.95; }

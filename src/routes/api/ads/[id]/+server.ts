@@ -30,7 +30,12 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
     } catch {
         throw error(400, t('api.badJson'));
     }
-    for (const k of ['title', 'subtitle', 'mainImage', 'gradient']) {
+    // פרסומת מוכנה (תמונה גמורה מהמפרסם): הטקסט בתוך התמונה, אין סלוגן לדרוש
+    const readyMade = payload?.adStyle?.readyMade === true;
+    const required = readyMade
+        ? ['title', 'mainImage', 'gradient']
+        : ['title', 'subtitle', 'mainImage', 'gradient'];
+    for (const k of required) {
         if (!payload?.[k] || typeof payload[k] !== 'string') {
             throw error(400, t('api.missingField', { field: k }));
         }

@@ -91,6 +91,8 @@
     let lpBg = $state(/** @type {'white' | 'black' | 'clear' | null} */ (null));
     let lpSize = $state(/** @type {number | null} */ (null));
     const lpStyle = $derived({ ...adStyleFromDraft, lpLogoAlign: lpAlign, lpLogoBg: lpBg, lpLogoSize: lpSize });
+    // פרסומת מוכנה (תמונה גמורה מהמפרסם) — אין סלוגן וטקסט בריחוף לדרוש
+    const readyMade = $derived(adStyleFromDraft.readyMade === true);
 
     // ===== גרירת קבצים =====
     let isDraggingLandingImage = $state(false);
@@ -428,6 +430,7 @@
                         mobTitleX: d.mobTitleX, mobTitleY: d.mobTitleY,
                         mobSubX: d.mobSubX, mobSubY: d.mobSubY,
                         mobCtaX: d.mobCtaX, mobCtaY: d.mobCtaY,
+                        readyMade: d.readyMade,
                     }) ?? { ...DEFAULT_AD_STYLE };
                 }
             } catch {}
@@ -475,10 +478,10 @@
     let missingFields = $derived.by(() => {
         /** @type {Array<{ label: string, where: 'card' | 'landing' }>} */
         const out = [];
-        if (!mainImage) out.push({ label: i18n.t('l.mfImage'), where: "card" });
-        if (!title) out.push({ label: i18n.t('l.ckTitle'), where: "card" });
-        if (!subtitle) out.push({ label: i18n.t('l.ckTagline'), where: "card" });
-        if (!hoverText) out.push({ label: i18n.t('l.ckHover'), where: "card" });
+        if (!mainImage) out.push({ label: i18n.t(readyMade ? 'l.ckRmImage' : 'l.mfImage'), where: "card" });
+        if (!title) out.push({ label: i18n.t(readyMade ? 'l.ckRmTitle' : 'l.ckTitle'), where: "card" });
+        if (!readyMade && !subtitle) out.push({ label: i18n.t('l.ckTagline'), where: "card" });
+        if (!readyMade && !hoverText) out.push({ label: i18n.t('l.ckHover'), where: "card" });
         if (!phone && !siteUrl) out.push({ label: i18n.t('l.mfPhone'), where: "landing" });
         if (!landingHeadline && !landingPitch) out.push({ label: i18n.t('l.mfLanding'), where: "landing" });
         return out;
@@ -1007,10 +1010,12 @@
                 </div>
 
                 <ul class="checklist">
-                    <li class:done={!!mainImage}><span>{mainImage ? "✅" : "⬜"}</span> {i18n.t('l.ckImage')}</li>
-                    <li class:done={!!title}><span>{title ? "✅" : "⬜"}</span> {i18n.t('l.ckTitle')}</li>
-                    <li class:done={!!subtitle}><span>{subtitle ? "✅" : "⬜"}</span> {i18n.t('l.ckTagline')}</li>
-                    <li class:done={!!hoverText}><span>{hoverText ? "✅" : "⬜"}</span> {i18n.t('l.ckHover')}</li>
+                    <li class:done={!!mainImage}><span>{mainImage ? "✅" : "⬜"}</span> {i18n.t(readyMade ? 'l.ckRmImage' : 'l.ckImage')}</li>
+                    <li class:done={!!title}><span>{title ? "✅" : "⬜"}</span> {i18n.t(readyMade ? 'l.ckRmTitle' : 'l.ckTitle')}</li>
+                    {#if !readyMade}
+                        <li class:done={!!subtitle}><span>{subtitle ? "✅" : "⬜"}</span> {i18n.t('l.ckTagline')}</li>
+                        <li class:done={!!hoverText}><span>{hoverText ? "✅" : "⬜"}</span> {i18n.t('l.ckHover')}</li>
+                    {/if}
                     <li class:done={!!(phone || siteUrl)}><span>{phone || siteUrl ? "✅" : "⬜"}</span> {i18n.t('l.ckContact')}</li>
                     <li class:done={!!(landingHeadline || landingPitch)}><span>{landingHeadline || landingPitch ? "✅" : "⬜"}</span> {i18n.t('l.ckLanding')}</li>
                     <li class:done={products.length > 0}><span>{products.length > 0 ? "✅" : "⬜"}</span> {i18n.t('l.ckProducts')} ({products.length})</li>
