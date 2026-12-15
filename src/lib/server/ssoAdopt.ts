@@ -50,7 +50,7 @@ export const ssoAutoAdopt: Handle = async ({ event, resolve }) => {
 	if (!cookies.get(SHARED_COOKIE) || cookies.get(TRIED_COOKIE)) return resolve(event);
 	// כבר יש סשן מקומי — אין מה לאמץ
 	if (SESSION_COOKIE.test(request.headers.get('cookie') ?? '')) return resolve(event);
-	// מנהל/ת ב"התחבר כ…" / "הכנס כאורח" (viewAs.ts) — לא נוגעים
+	// מנהל/ת ב"צפה כגולש מחובר" / "הכנס כאורח" (viewAs.ts) — לא נוגעים
 	if (cookies.get(VIEW_AS_COOKIE)) return resolve(event);
 
 	cookies.set(TRIED_COOKIE, '1', {

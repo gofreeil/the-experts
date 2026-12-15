@@ -3,6 +3,8 @@ import Google from '@auth/sveltekit/providers/google';
 import Facebook from '@auth/sveltekit/providers/facebook';
 import Credentials from '@auth/sveltekit/providers/credentials';
 import type { Handle } from '@sveltejs/kit';
+import type { Session } from '@auth/sveltekit';
+import type { JWT } from '@auth/core/jwt';
 import {
 	strapiLogin,
 	getStrapiMe,
@@ -113,6 +115,23 @@ if (oauthEnabled.facebook) {
 	providers.unshift(Facebook({ clientId: AUTH_FACEBOOK_ID, clientSecret: AUTH_FACEBOOK_SECRET }) as never);
 }
 
+/**
+ * הסשן שהאתר בונה מטוקן ההתחברות (callback ה-session של Auth.js). מיוצא כדי ש"צפה כגולש מחובר"
+ * (viewAsAuth.ts) יבנה את הסשן של החשבון המשותף באותה פונקציה בדיוק, כאילו החשבון עצמו התחבר.
+ */
+export function sessionFromToken<S extends Session>(session: S, token: JWT): S {
+	if (token.dbUserId) session.user.id = token.dbUserId as string;
+	if (token.email) session.user.email = token.email as string;
+	// שם תצוגה נקי — לעולם לא מזהה־מכונה כמו google_1164… (מנקה גם עוגיות ישנות)
+	session.user.name = friendlyName(
+		token.name as string | undefined,
+		token.email as string | undefined
+	);
+	if (token.provider) (session.user as { provider?: string }).provider = token.provider as string;
+	if (token.strapiJwt) (session.user as { strapiJwt?: string }).strapiJwt = token.strapiJwt as string;
+	return session;
+}
+
 export const { handle, signIn, signOut } = !AUTH_SECRET
 	? (() => {
 			console.warn('[auth] AUTH_SECRET missing - auth disabled (no-op fallback)');
@@ -155,16 +174,7 @@ export const { handle, signIn, signOut } = !AUTH_SECRET
 					return token;
 				},
 				session({ session, token }) {
-					if (token.dbUserId) session.user.id = token.dbUserId as string;
-					if (token.email) session.user.email = token.email as string;
-					// שם תצוגה נקי — לעולם לא מזהה־מכונה כמו google_1164… (מנקה גם עוגיות ישנות)
-					session.user.name = friendlyName(
-						token.name as string | undefined,
-						token.email as string | undefined
-					);
-					if (token.provider) (session.user as { provider?: string }).provider = token.provider as string;
-					if (token.strapiJwt) (session.user as { strapiJwt?: string }).strapiJwt = token.strapiJwt as string;
-					return session;
+					return sessionFromToken(session, token);
 				}
 			},
 			pages: { signIn: '/login', error: '/login' },

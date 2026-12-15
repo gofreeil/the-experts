@@ -37,7 +37,7 @@
 		closeAdPopup();
 	});
 
-	// תפקיד ניהול של מי שבסשן (בצפייה "התחבר כ…" — של האדם שבשמו צופים), מ-/api/me אחרי הטעינה
+	// תפקיד ניהול של מי שבסשן (בצפייה "צפה כגולש מחובר" — של החשבון לדוגמה, כלומר אין), מ-/api/me אחרי הטעינה
 	let isAdmin = $state(false);
 	$effect(() => {
 		const uid = data.user?.id;
@@ -56,21 +56,25 @@
 			live = false;
 		};
 	});
-	// צפייה פעילה ב"התחבר כ…" (עוגיית view_as_on) — אז הדרך חזרה היא הפס הצף, לא התפריט
+	// צפייה פעילה ב"צפה כ…" (עוגיית view_as_on) — אז הדרך חזרה היא הפס הצף, לא התפריט
 	let viewing = $state(false);
 	onMount(() => {
 		viewing = /(?:^|;\s*)view_as_on=/.test(document.cookie);
 	});
 
-	// "הכנס כאורח" מתפריט הפרופיל בנייד (השרת: /api/view-as)
-	async function viewAsGuest() {
+	// "צפה כגולש מחובר" / "הכנס כאורח" מתפריט הפרופיל בנייד (השרת: /api/view-as)
+	async function viewAs(mode: 'member' | 'guest') {
 		const res = await fetch('/api/view-as', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ mode: 'guest' })
+			body: JSON.stringify({ mode })
 		}).catch(() => null);
-		if (!res?.ok) return alert('לא הצלחנו לעבור לתצוגת אורח — בדקו את החיבור ונסו שוב');
-		location.href = '/';
+		const out = await res?.json().catch(() => null);
+		if (!res?.ok || !out?.success) {
+			return alert(out?.message || 'לא הצלחנו לעבור לתצוגה הזו — בדקו את החיבור ונסו שוב');
+		}
+		if (mode === 'guest') location.href = '/';
+		else location.reload();
 	}
 
 	// המשתמש המחובר, כפי שההדר והמגירה בנייד מציגים אותו (null = אנונימי)
@@ -103,14 +107,14 @@
 <CoinAnimation />
 <MobileAdsDrawer currentUser={currentUser ?? undefined} />
 <MobileAdPopup />
-<!-- "התחבר כ…" למנהלים: הפס הצף (בחירה, ובצפייה — בשם מי צופים וחזרה) -->
+<!-- "צפה כ…" למנהלים: הפס הצף (בחירה בין גולש מחובר לאורח, ובצפייה — איך צופים וחזרה) -->
 <ViewAsUser admin={isAdmin} uid={data.user?.id} />
 <ProfileQuickMenu
 	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/problems/new', icon: '➕', label: 'בעיה חדשה' }, { href: '/problems', icon: '🧩', label: 'הבעיות' }, { href: '/experts', icon: '🎓', label: 'המומחים' }, { href: '/about/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }, ...(isAdmin ? [{ href: '/admin/ads', icon: '🛡️', label: 'ניהול פרסומות' }] : [])] : []}
 	views={isAdmin && !viewing
 		? [
-				{ icon: '👥', label: 'התחבר כ…', pick: () => dispatchEvent(new Event('view-as:open')) },
-				{ icon: '👻', label: 'הכנס כאורח', pick: viewAsGuest }
+				{ icon: '👤', label: 'צפה כגולש מחובר', pick: () => viewAs('member') },
+				{ icon: '👻', label: 'הכנס כאורח', pick: () => viewAs('guest') }
 			]
 		: []}
 />

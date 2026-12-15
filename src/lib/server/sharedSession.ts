@@ -30,6 +30,9 @@ const markOptions = {
 
 /** רץ אחרי ה-handle של Auth.js (צריך את locals.auth). */
 export const shareSessionHandle: Handle = async ({ event, resolve }) => {
+	// "צפה כ…" (viewAs.ts): הסשן הוא של החשבון לדוגמה / אין סשן — לא משתפים ולא מנתקים כלום.
+	// ה-JWT של החשבון לדוגמה נשאר בשרת בלבד ולעולם לא נכתב לעוגייה.
+	if (event.locals.viewAs) return resolve(event);
 	// רק טעינות דף (HTML) — לא תמונות/API שנשמרים ב-CDN ואסור שיישאו Set-Cookie
 	if (!(event.request.headers.get('accept') ?? '').includes('text/html')) return resolve(event);
 	const { cookies } = event;

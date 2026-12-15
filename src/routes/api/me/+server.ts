@@ -3,8 +3,8 @@ import type { RequestHandler } from './$types';
 import { resolveRole } from '$lib/server/adsAdmin';
 
 /**
- * GET /api/me — האם למי שבסשן יש תפקיד ניהול באתר (בצפייה "התחבר כ…" — של האדם שבשמו צופים).
- * תפריט הפרופיל בנייד (+layout.svelte) מציג לפי זה "ניהול פרסומות" ו"התחבר כ…".
+ * GET /api/me — האם למי שבסשן יש תפקיד ניהול באתר (בצפייה "צפה כגולש מחובר" — של החשבון לדוגמה, כלומר אין).
+ * תפריט הפרופיל בנייד (+layout.svelte) מציג לפי זה "ניהול פרסומות", "צפה כגולש מחובר" ו"הכנס כאורח".
  * לא ב-+layout.server.ts בכוונה: בדיקת התפקיד מול Strapi הייתה מעכבת כל טעינת דף. no-store.
  */
 export const GET: RequestHandler = async ({ locals, setHeaders }) => {

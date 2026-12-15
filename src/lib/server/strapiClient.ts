@@ -5,7 +5,7 @@
 // ============================================================
 
 import { env } from '$env/dynamic/private';
-import { isViewingAsOther } from './viewAs';
+import { isViewingAs } from './viewAs';
 
 export const STRAPI_URL = env.STRAPI_URL || 'http://localhost:1337';
 const STRAPI_TOKEN = env.STRAPI_TOKEN ?? '';
@@ -73,7 +73,7 @@ export async function strapiGet<T = unknown>(
     throw lastError!;
 }
 
-/** "התחבר כ…" (viewAs.ts) — צפייה בשם אדם אחר לקריאה בלבד: שום כתיבה לא יוצאת בשמו/ה */
+/** "צפה כ…" (viewAs.ts) — צפייה כגולש מחובר או כאורח, לקריאה בלבד: שום כתיבה לא יוצאת */
 export class ViewAsReadOnlyError extends Error {
     constructor(method: string, path: string) {
         super(`[view-as] read-only: ${method} ${path} not sent`);
@@ -81,9 +81,9 @@ export class ViewAsReadOnlyError extends Error {
     }
 }
 
-/** רשת הביטחון של "התחבר כ…": ה-hook כבר חוסם בקשות שינוי, וכאן נעצרת כל כתיבה שבכל זאת הגיעה */
+/** רשת הביטחון של "צפה כ…": ה-hook כבר חוסם בקשות שינוי, וכאן נעצרת כל כתיבה שבכל זאת הגיעה */
 function guardViewAs(method: string, path: string): void {
-    if (!isViewingAsOther()) return;
+    if (!isViewingAs()) return;
     console.info(`[view-as] read-only: skipped ${method} ${path}`);
     throw new ViewAsReadOnlyError(method, path);
 }

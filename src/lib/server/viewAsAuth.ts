@@ -1,89 +1,104 @@
 // ============================================================
-// viewAsAuth.ts — מי רשאי/ת "להתחבר כ…" ואת מי, והסשן שנבנה בשם האדם הנבחר (ראו viewAs.ts).
+// viewAsAuth.ts — מי רשאי/ת "לצפות כ…" (viewAs.ts), והסשן של "גולש מחובר".
 //
-// בכל בקשה בודקים מחדש מול Strapi, לפי הסשן האמיתי (העוגייה לבדה לא נותנת כלום):
-//   סופר-אדמין (או בעל האתר) — כל אדם חוץ מעצמו/ה;
-//   מנהל/ת האתר (exp_admin) — כל אדם שאינו סופר-אדמין ואינו בעל האתר.
+// ההרשאה נבדקת בכל בקשה מול הסשן האמיתי, בבדיקה טרייה מול Strapi (adsAdmin.ts → resolveRole):
+// כל מנהל/ת של האתר (exp_admin, סופר-אדמין, בעל האתר). העוגייה לבדה לא נותנת כלום.
+//
+// "גולש מחובר" = חשבון אמיתי אחד משותף לכל הרשת ב-Strapi (viewas-member@gofreeil.com, "גולש לדוגמה"),
+// בלי תפקידים ובלי תוכן. הסשן שלו נבנה בדיוק כמו בהתחברות שלו באתר הזה (auth.ts):
+// אותו טוקן ואותה פונקציה (sessionFromToken), כולל JWT אישי ל-Strapi לקריאות כמו /users/me.
+// ה-JWT מונפק בשרת (POST /api/sso/issue-jwt עם טוקן השרת) ונשמר בזיכרון השרת בלבד — לא לדפדפן,
+// לא בעוגייה ולא ביומן. כל כתיבה חסומה ממילא בזמן צפייה.
 // ============================================================
 
 import type { Session } from '@auth/sveltekit';
-import { OWNER_EMAIL, resolveRole, type AdminRole } from './adsAdmin';
-import { strapiGet } from './strapiClient';
-import { bestStrapiName, friendlyName } from './strapiAuth';
-import { avatarSrc } from './userAvatar';
+import type { JWT } from '@auth/core/jwt';
+import { env } from '$env/dynamic/private';
+import { resolveRole, type AdminRole } from './adsAdmin';
+import { STRAPI_URL, strapiGet } from './strapiClient';
+import { bestStrapiName, getStrapiMe } from './strapiAuth';
+import { syncAvatar } from './userAvatar';
+import { sessionFromToken } from '../../auth';
 
-/** רשומת משתמש ברשימה המשותפת של Strapi — רק השדות שנחוצים לסשן ולרשימות */
-export interface ViewAsUserRecord {
-    id: number;
-    username?: string | null;
-    email?: string | null;
-    nickname?: string | null;
-    phone?: string | null;
-    city?: string | null;
-    avatar_url?: string | null;
-    app_role?: string | null;
-    blocked?: boolean | null;
-}
+export const MEMBER_EMAIL = 'viewas-member@gofreeil.com';
+const CACHE_MS = 10 * 60 * 1000;
 
-/** השדות שמבקשים מ-Strapi (בלי שאלות אבטחה, סודות וכו') */
-export const USER_FIELDS = ['id', 'username', 'email', 'nickname', 'phone', 'city', 'avatar_url', 'app_role', 'blocked'];
-
-export const fieldParams = (): Record<string, string> =>
-    Object.fromEntries(USER_FIELDS.map((f, i) => [`fields[${i}]`, f]));
-
-const lc = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
-const isOwner = (email: string | null | undefined) => lc(email) === OWNER_EMAIL;
-
-/** משתמש לפי המזהה ב-Strapi (טוקן השרת) — undefined אם אין כזה */
-export async function getUserRecord(id: string | number): Promise<ViewAsUserRecord | undefined> {
-    const key = String(id ?? '').trim();
-    if (!/^\d{1,12}$/.test(key)) return undefined;
-    try {
-        const u = await strapiGet<ViewAsUserRecord>(`/api/users/${key}`, fieldParams());
-        return u && typeof u === 'object' && u.id ? u : undefined;
-    } catch {
-        return undefined;
-    }
-}
-
-/** התפקיד האמיתי של מי שמחובר/ת, אם הוא מתיר "התחבר כ…" (בדיקה טרייה מול Strapi, ב-adsAdmin.ts) */
+/** התפקיד האמיתי של מי שמחובר/ת, אם הוא מתיר "צפה כ…" (בדיקה טרייה מול Strapi) */
 export async function viewAsRoleOf(real: Session | null): Promise<AdminRole | null> {
     if (!real?.user) return null;
     return resolveRole(real).catch(() => null);
 }
 
-/** האם המחובר/ת (בתפקיד role) רשאי/ת לצפות בשם target */
-export function mayViewAs(role: AdminRole, real: Session, target: ViewAsUserRecord): boolean {
-    if (String(target.id) === String(real.user.id ?? '')) return false;
-    if (lc(target.email) && lc(target.email) === lc(real.user.email)) return false;
-    if (role === 'super_admin') return true;
-    return target.app_role !== 'super_admin' && !isOwner(target.email);
+interface MemberRecord {
+    id: number;
+    username?: string | null;
+    email?: string | null;
+    blocked?: boolean | null;
 }
 
-/** האדם שבשמו צופים בבקשה הזאת, אחרי אימות — או null (ואז העוגייה נמחקת) */
-export async function resolveViewAsTarget(real: Session | null, id: string): Promise<ViewAsUserRecord | null> {
-    const role = await viewAsRoleOf(real);
-    if (!role || !real) return null;
-    const target = await getUserRecord(id);
-    return target && mayViewAs(role, real, target) ? target : null;
+let cached: { at: number; token: JWT } | null = null;
+let pending: Promise<{ at: number; token: JWT } | null> | null = null;
+
+/**
+ * הטוקן של "גולש מחובר" כמו ש-callback ה-jwt ב-auth.ts בונה אותו בהתחברות באימייל וסיסמה
+ * (authorize של credentials + syncAvatar), לפי החשבון המשותף (האימייל, טוקן השרת) ו-JWT אישי שלו.
+ * null = לא נמצא / חסום / ההנפקה נכשלה. נשמר בזיכרון השרת כ-10 דקות.
+ */
+async function loadMemberToken(): Promise<{ at: number; token: JWT } | null> {
+    if (cached && Date.now() - cached.at < CACHE_MS) return cached;
+    pending ??= fetchMemberToken().finally(() => {
+        pending = null;
+    });
+    return pending;
 }
 
-/** הסשן כפי ש-auth.ts היה בונה אותו אילו האדם עצמו התחבר (בלי ה-JWT האישי שלו ל-Strapi) */
-export function sessionFor(target: ViewAsUserRecord, expires: string): Session {
-    const email = (target.email ?? '').trim();
-    return {
-        expires,
-        user: {
-            id: String(target.id),
-            email,
-            name: friendlyName(bestStrapiName({ username: target.username ?? '' }), email),
-            image: avatarSrc(target.avatar_url) || null,
-        },
-    } as Session;
+async function fetchMemberToken(): Promise<{ at: number; token: JWT } | null> {
+    try {
+        const found = await strapiGet<MemberRecord[]>('/api/users', {
+            'filters[email][$eqi]': MEMBER_EMAIL,
+            'fields[0]': 'id',
+            'fields[1]': 'username',
+            'fields[2]': 'email',
+            'fields[3]': 'blocked',
+            limit: '1',
+        });
+        const user = Array.isArray(found) ? found[0] : undefined;
+        if (!user?.id || user.blocked) {
+            console.warn('[view-as] member account missing or blocked');
+            return null;
+        }
+        const res = await fetch(STRAPI_URL + '/api/sso/issue-jwt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.STRAPI_TOKEN ?? ''}` },
+            body: JSON.stringify({ email: MEMBER_EMAIL }),
+            signal: AbortSignal.timeout(10_000),
+        });
+        const out = res.ok ? ((await res.json()) as { jwt?: string; userId?: number }) : null;
+        if (!out?.jwt || String(out.userId) !== String(user.id)) {
+            console.warn('[view-as] member jwt not issued, status', res.status);
+            return null;
+        }
+        const token: JWT = {
+            name: bestStrapiName({ username: user.username ?? '' }),
+            email: user.email ?? MEMBER_EMAIL,
+            provider: 'credentials',
+            dbUserId: String(user.id),
+            strapiJwt: out.jwt,
+        };
+        await syncAvatar(token, out.jwt, getStrapiMe);
+        cached = { at: Date.now(), token };
+        return cached;
+    } catch (e) {
+        console.warn('[view-as] member load failed:', e instanceof Error ? e.message.slice(0, 120) : 'error');
+        return null;
+    }
 }
 
-/** שם להצגה בפס הצפייה ובהודעת "לקריאה בלבד" */
-export function displayName(u: ViewAsUserRecord): string {
-    const nick = (u.nickname ?? '').trim();
-    return nick || friendlyName(bestStrapiName({ username: u.username ?? '' }), u.email) || 'משתמש/ת';
+/** הסשן של "גולש מחובר": באותה sessionFromToken של auth.ts, מהטוקן שלמעלה. null = לא זמין */
+export async function memberSession(expires: string): Promise<Session | null> {
+    const m = await loadMemberToken();
+    if (!m) return null;
+    const token = { ...m.token };
+    const base = { expires, user: { name: token.name, email: token.email, image: token.picture } } as Session;
+    return sessionFromToken(base, token);
 }

@@ -8,8 +8,8 @@ declare global {
 			auth: () => Promise<import('@auth/sveltekit').Session | null>;
 			/** שפת הגולש לפי ?lang= / עוגיית lang (hooks.server.ts) */
 			locale: import('$lib/i18n').Locale;
-			/** "התחבר כ…" (viewAs.ts): בצפייה — אורח, או האדם שהסשן הוחלף אליו (לקריאה בלבד) */
-			viewAs?: { guest: boolean; id: string; name: string };
+			/** "צפה כ…" (viewAs.ts): בצפייה — גולש מחובר (החשבון המשותף "גולש לדוגמה") או אורח, לקריאה בלבד */
+			viewAs?: { mode: 'member' | 'guest' };
 			/** בצפייה: הסשן האמיתי של המנהל/ת (להחלפה ולחזרה, /api/view-as) */
 			realAuth?: () => Promise<import('@auth/sveltekit').Session | null>;
 		}

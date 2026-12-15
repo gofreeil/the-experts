@@ -1,50 +1,47 @@
 // ============================================================
-// viewAs.ts — "התחבר כ…" למנהלים: רואים את האתר *בדיוק* כמו אדם אחר.
+// viewAs.ts — "צפה כ…" למנהלים: רואים את האתר *בדיוק* כמו גולש מחובר רגיל, או כמו אורח.
 //
 // אין כאן מסכות ואין קוד מיוחד בדפים. hooks.server.ts מחליף את הסשן עצמו:
-//   'guest'  — אין סשן בכלל (כמו מבקר שלא התחבר)
-//   'u:<id>' — הסשן הוא של האדם הנבחר (זהותו, תפקידו, הפרסומות שלו),
-//              כך שכל דף, כל API וכל בדיקת הרשאה רואים אותו ולא את המנהל/ת.
-// הצפייה בשם אדם אחר לקריאה בלבד: כל בקשת שינוי נחסמת ב-hook עם הסבר,
+//   'member' — הסשן של החשבון המשותף "גולש לדוגמה" (viewAsAuth.ts): בלי תפקידים ובלי תוכן;
+//   'guest'  — אין סשן בכלל (כמו מבקר שלא התחבר).
+// אין צפייה בשם אדם מסוים. הצפייה לקריאה בלבד: כל בקשת שינוי נחסמת ב-hook עם הסבר,
 // וכל כתיבה ל-Strapi באותה בקשה נעצרת ב-strapiClient (רשת ביטחון).
-// הבחירה: הפס הצף ViewAsUser.svelte → /api/view-as; האימות: viewAsAuth.ts.
+// הבחירה: הפס הצף ViewAsUser.svelte / תפריט הפרופיל → /api/view-as; ההרשאה: viewAsAuth.ts.
 // החוזה המשותף לכל אתרי הרשת: ~/.claude/patterns/view-as.md
 // הקובץ בלי תלויות בשרת, כדי ש-strapiClient יוכל לייבא אותו בלי מעגל.
 // ============================================================
 
-import type { Cookies } from '@sveltejs/kit';
+import type { Cookies, RequestEvent } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
 
 export const VIEW_AS_COOKIE = 'view_as';
-/** עוגייה קריאה בדפדפן (לא httpOnly): צפייה פעילה — 'guest' או 'u' */
+/** עוגייה קריאה בדפדפן (לא httpOnly): צפייה פעילה — אותו ערך כמו view_as */
 export const VIEW_AS_ON_COOKIE = 'view_as_on';
-/** עוגיית הגרסה הקודמת (מסכת "משתמש רגיל / אדמין / אורח") — נמחקת כשנראית */
-export const LEGACY_VIEW_COOKIES = ['view_as_user'] as const;
+/** עוגיות של גרסאות קודמות — נמחקות כשנראות */
+export const LEGACY_VIEW_COOKIES = ['view_as_user', 'view_as_mm', 'super_view_role', 'role_sim_active'] as const;
 export const VIEW_AS_MAX_AGE = 60 * 60 * 12;
+/** העוגייה המשותפת של הרשת (recovery.ts) — שייכת למנהל/ת, ולכן מוסתרת בזמן צפייה */
+const SHARED_COOKIE = 'gofreeil-auth';
 
-export type ViewAsChoice = { guest: true } | { guest: false; id: string };
+export type ViewAsMode = 'member' | 'guest';
 
-/** ערך העוגייה → הבחירה (null = התצוגה האמיתית / ערך לא מוכר). מזהה = מזהה המשתמש ב-Strapi */
-export function parseViewAs(value: string | undefined | null): ViewAsChoice | null {
-    if (value === 'guest') return { guest: true };
-    const id = value?.startsWith('u:') ? value.slice(2).trim() : '';
-    return /^\d{1,12}$/.test(id) ? { guest: false, id } : null;
-}
+export const VIEW_AS_NAME: Record<ViewAsMode, string> = { member: 'גולש מחובר', guest: 'אורח' };
 
-export function viewAsValue(choice: ViewAsChoice): string {
-    return choice.guest ? 'guest' : `u:${choice.id}`;
+/** ערך העוגייה → המצב (null = התצוגה האמיתית / ערך לא מוכר) */
+export function parseViewAs(value: string | undefined | null): ViewAsMode | null {
+    return value === 'member' || value === 'guest' ? value : null;
 }
 
 /** קובע/מוחק את שתי העוגיות יחד (null = חזרה לתצוגה האמיתית) */
-export function setViewAs(cookies: Cookies, choice: ViewAsChoice | null, secure = true): void {
-    if (!choice) {
+export function setViewAs(cookies: Cookies, mode: ViewAsMode | null, secure = true): void {
+    if (!mode) {
         cookies.delete(VIEW_AS_COOKIE, { path: '/' });
         cookies.delete(VIEW_AS_ON_COOKIE, { path: '/' });
         return;
     }
     const base = { path: '/', sameSite: 'lax' as const, secure, maxAge: VIEW_AS_MAX_AGE };
-    cookies.set(VIEW_AS_COOKIE, viewAsValue(choice), { ...base, httpOnly: true });
-    cookies.set(VIEW_AS_ON_COOKIE, choice.guest ? 'guest' : 'u', { ...base, httpOnly: false });
+    cookies.set(VIEW_AS_COOKIE, mode, { ...base, httpOnly: true });
+    cookies.set(VIEW_AS_ON_COOKIE, mode, { ...base, httpOnly: false });
 }
 
 /**
@@ -64,11 +61,22 @@ export function clearViewAsOn(response: Response, cookies: Cookies): Response {
     }
 }
 
-/** האם הבקשה הנוכחית בצפייה בשם אדם אחר (לא אורח) — לקריאה בלבד */
-export function isViewingAsOther(): boolean {
+/**
+ * בזמן צפייה העוגייה המשותפת gofreeil-auth (של המנהל/ת) לא קיימת מבחינת האתר: כל מי שקורא אותה
+ * (זיהוי פסיבי, תמונת הפרופיל, כניסה אוטומטית) רואה מבקר בלי עוגייה, כמו אצל הגולש/ת האמיתי/ת.
+ */
+export function hideSharedCookie(event: RequestEvent): void {
+    const { cookies } = event;
+    const get = cookies.get.bind(cookies);
+    const getAll = cookies.getAll.bind(cookies);
+    cookies.get = (name, opts) => (name === SHARED_COOKIE ? undefined : get(name, opts));
+    cookies.getAll = (opts) => getAll(opts).filter((c) => c.name !== SHARED_COOKIE);
+}
+
+/** האם הבקשה הנוכחית בצפייה (גולש מחובר או אורח) — לקריאה בלבד */
+export function isViewingAs(): boolean {
     try {
-        const v = getRequestEvent().locals.viewAs;
-        return !!v && !v.guest;
+        return !!getRequestEvent().locals.viewAs;
     } catch {
         return false; // מחוץ לבקשה (cron / build)
     }
