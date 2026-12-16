@@ -1210,7 +1210,13 @@
                     title={i18n.t('b.rmDesignTip')}>🎨 {i18n.t('b.rmDesign')}</button>
             <button type="button" role="radio" aria-checked={readyMade} class:active={readyMade}
                     onclick={() => (readyMade = true)}
-                    title={i18n.t('b.rmReadyTip')}>🖼️ {i18n.t('b.rmReady')}</button>
+                    title={i18n.t('b.rmReadyTip')}>🖼️ {i18n.t('b.rmReady')}
+                    <!-- המידות גלויות עוד לפני הבחירה, אחרת לא יודעים שהן מחכות מאחורי הלשונית -->
+                    <small class="rm-switch-dims">
+                        <span>🖥️ <bdi dir="ltr">{READY_MADE_DESKTOP.w}×{READY_MADE_DESKTOP.h}</bdi></span>
+                        <span>📱 <bdi dir="ltr">{READY_MADE_MOBILE.w}×{READY_MADE_MOBILE.h}</bdi></span>
+                    </small>
+                    </button>
         </div>
 
         {#if readyMade}
@@ -2315,6 +2321,13 @@
     .rm-switch button.active {
         background: linear-gradient(135deg, #f59e0b, #ea580c);
         color: #fff;
+    }
+    .rm-switch-dims { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.6rem; color: #fbbf24; font-size: 0.78rem; }
+    .rm-switch button.active .rm-switch-dims { color: #fff; }
+    /* בטלפון שתי האפשרויות לא נכנסות בשורה אחת בלי להישבר */
+    @media (max-width: 560px) {
+        .rm-switch { flex-direction: column; width: 100%; border-radius: 1.1rem; }
+        .rm-switch button { border-radius: 0.9rem; }
     }
     .rm-grid {
         display: flex;
