@@ -90,7 +90,10 @@
     }
 </script>
 
-<svelte:head><title>{i18n.t('newProblem.title')}</title></svelte:head>
+<svelte:head>
+    <title>{i18n.t('newProblem.title')} | {i18n.t('site.name')} | יוצאים לחירות</title>
+    <meta name="description" content={i18n.t('newProblem.subtitle')} />
+</svelte:head>
 
 <section class="page">
     <a href="/problems" class="back">{i18n.t('board.back')}</a>

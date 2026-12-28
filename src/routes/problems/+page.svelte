@@ -46,7 +46,10 @@
     let shown = $derived(filtered().slice(0, limit));
 </script>
 
-<svelte:head><title>{i18n.t('board.pageTitle')}</title></svelte:head>
+<svelte:head>
+    <title>{i18n.t('board.pageTitle')} | {i18n.t('site.name')} | יוצאים לחירות</title>
+    <meta name="description" content={i18n.t('board.subtitle')} />
+</svelte:head>
 
 <section class="page">
     <div class="hero">

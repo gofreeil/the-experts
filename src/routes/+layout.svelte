@@ -17,7 +17,8 @@
 	import WelcomeScreen from "$lib/components/WelcomeScreen.svelte";
 	import AdInterstitial from "$lib/components/AdInterstitial.svelte";
 	import { beforeNavigate } from "$app/navigation";
-	import { navigating } from "$app/state";
+	import { navigating, page } from "$app/state";
+	import { SITE_URL } from "$lib/seo";
 	import { closeAdPopup } from "$lib/adPopupStore";
 	import { onMount } from "svelte";
 
@@ -85,13 +86,14 @@
 
 <svelte:head>
 	<title>{i18n.t('site.name')} | יוצאים לחירות</title>
+	<!-- הכותרת והתיאור בשיתוף נלקחים מהדף עצמו -->
+	<link rel="canonical" href={SITE_URL + page.url.pathname} />
+	<meta property="og:url" content={SITE_URL + page.url.pathname} />
+	<meta property="og:site_name" content={i18n.t('site.name')} />
+	<meta property="og:image" content="{SITE_URL}/images/experts-logo.webp" />
 	<meta property="og:type" content="website" />
-	<meta property="og:title" content={i18n.t('site.name')} />
-	<meta property="og:description" content={i18n.t('site.name')} />
 	<meta property="og:locale" content={LOCALE_META[i18n.locale].ogLocale} />
 	<meta name="twitter:card" content="summary" />
-	<meta name="twitter:title" content={i18n.t('site.name')} />
-	<meta name="twitter:description" content={i18n.t('site.name')} />
 </svelte:head>
 
 <a href="#main-content" class="skip-link">{i18n.t('site.skipLink')}</a>

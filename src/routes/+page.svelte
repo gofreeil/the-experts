@@ -2,6 +2,8 @@
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import '$lib/components/home/home.css';
+    import JsonLd from '$lib/components/JsonLd.svelte';
+    import { siteSchema } from '$lib/seo';
     import { problemsStore, seedProblems, localizeProblems } from '$lib/problemsStore.svelte';
     import { teamBySlug } from '$lib/teamsData';
     import { CATS, STEPS, catColor, catShort, fmt } from '$lib/homeData';
@@ -46,6 +48,7 @@
     <title>{i18n.t('site.name')} | יוצאים לחירות</title>
     <meta name="description" content={i18n.t('home.metaDesc')} />
 </svelte:head>
+<JsonLd schema={siteSchema(i18n.t('site.name'), i18n.t('home.metaDesc'), i18n.locale)} />
 
 <div class="home">
     <!-- ═════ גיבור ═════ -->

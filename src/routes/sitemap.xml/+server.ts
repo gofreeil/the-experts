@@ -2,8 +2,7 @@ import type { RequestHandler } from './$types';
 import { listApproved } from '$lib/server/adsStore';
 import { teamSources } from '$lib/teamsData';
 
-/** הדומיין הקנוני של האתר (ב-seo.ts אין SITE_URL - הקבוע חי כאן) */
-const SITE_URL = 'https://experts.gofreeil.com';
+import { SITE_URL } from '$lib/seo';
 
 // דפים ציבוריים קבועים - בלי ניהול, API, התחברות, פרופיל או נתיבי redirect
 // (לוח הבעיות /problems/[id] נטען בצד הלקוח מה-store ולכן דפי הפרט לא נכללים כאן)
