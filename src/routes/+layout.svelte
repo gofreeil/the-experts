@@ -1,6 +1,6 @@
 <script lang="ts">
 	import "../app.css";
-	import "flag-icons/css/flag-icons.min.css";
+	import "$lib/flags.css";
 	import ProfileQuickMenu from '$lib/components/ProfileQuickMenu.svelte';
 	import { setI18n } from "$lib/i18n/context";
 	import { LOCALE_META } from "$lib/i18n";
